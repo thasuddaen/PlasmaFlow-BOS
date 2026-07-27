@@ -3,8 +3,6 @@
 **Research Intern, Plasma Flow Visualization** \
 Thanabodee Suddaen (Keng)
 
----
-
 A local web tool for Background-Oriented Schlieren (BOS) imaging. It compares a "flow off" shot against a "flow on" shot of a speckled background and maps where the background shifted. That shift is how you can see things that are normally invisible, like a gas jet or the ionic wind from a plasma actuator.
 
 Built with FastAPI and OpenCV on the backend. The frontend is plain HTML/CSS/JS, no build step, no framework.
