@@ -1,17 +1,14 @@
 // Fullscreen zoom-to-draw modal (ROI + Scale) and the Measure wizard's two steps.
 
-// The real canvas is reparented into the modal (not cloned), so its existing
-// drag listeners keep working; it's moved back on close.
+// The reparented canvas's original location.
 let canvasZoomHome = null; // { canvas, parent, nextSibling }
-// Same idea for a Measure card's .img-wrap (img + overlay layers) — see openMeasureZoom().
+// The reparented Measure .img-wrap's original location.
 let measureZoomHome = null; // { wrap, parent, nextSibling, imgId, layerId, slotKey }
-// Measure is a 2-step wizard: 'scale' (px/mm on the reference) then 'measure'
-// (draw on the color diff). null outside that flow.
+// Measure wizard step: 'scale', 'measure', or null.
 let wizardStep = null;
-// calibInfo + calibEntryRow get reparented alongside calibCanvas in the scale step.
+// calibInfo + calibEntryRow's original location.
 let calibExtraHome = null; // { info, infoParent, infoNext, entry, entryParent, entryNext }
-// CSS max-width/height can only shrink the canvas, never grow a small one to fill
-// the modal, so the fitted display size is computed and set in JS.
+// Fits the zoomed canvas to the modal.
 function fitZoomedCanvas() {
   if (!canvasZoomHome) return;
   const canvas = canvasZoomHome.canvas;
@@ -28,13 +25,12 @@ function openCanvasZoom(canvasId, title) {
   if (!canvas || !canvas.classList.contains('has-image')) return;
   canvasZoomHome = { canvas, parent: canvas.parentElement, nextSibling: canvas.nextElementSibling };
   document.getElementById('canvasZoomTitle').textContent = title || 'Draw';
-  document.getElementById('canvasZoomUndo').style.display = 'none'; // single box/line here -- Clear already covers it
+  document.getElementById('canvasZoomUndo').style.display = 'none';
   document.getElementById('canvasZoomBody').appendChild(canvas);
   document.getElementById('canvasZoomModal').classList.add('open');
   requestAnimationFrame(fitZoomedCanvas);
 }
-// keepOpen tears down the current content but leaves the modal open — used by the
-// wizard's "Next" to swap the scale step for the drawing step in one session.
+// keepOpen tears down the content but leaves the modal open.
 function closeCanvasZoom(keepOpen) {
   const modal = document.getElementById('canvasZoomModal');
   if (!modal.classList.contains('open')) return;
@@ -51,8 +47,7 @@ function closeCanvasZoom(keepOpen) {
     document.getElementById(layerId).classList.remove('active');
     parent.insertBefore(wrap, nextSibling);
     measureZoomHome = null;
-    // Back at the small size -- every overlay sized against clientWidth/
-    // clientHeight needs to be redrawn now that the image shrank back down.
+    // Redraw overlays at the small size.
     requestAnimationFrame(() => {
       measureSlots().forEach(s => renderMeasureLayer(document.getElementById(s.imgId), document.getElementById(s.layerId), measureLines[s.key]));
       if (roiBoxOverlayVisible) renderRoiBoxOverlays();
@@ -60,8 +55,7 @@ function closeCanvasZoom(keepOpen) {
   }
   if (calibExtraHome) {
     const { bar, barParent, barNext, info, infoParent, infoNext, entry, entryParent, entryNext } = calibExtraHome;
-    // info's saved nextSibling is entry, so entry must be reinserted first or
-    // info's insertBefore hits a not-yet-child reference node (NotFoundError).
+    // entry must be reinserted before info.
     entryParent.insertBefore(entry, entryNext);
     infoParent.insertBefore(info, infoNext);
     barParent.insertBefore(bar, barNext);
@@ -91,14 +85,14 @@ function openScaleStep() {
   foot.appendChild(entry);
   foot.style.display = 'flex';
   document.getElementById('canvasZoomDone').textContent = 'Next →';
-  // If the reference somehow isn't loaded into calibCanvas, skip to measuring.
+  // Skip to measuring if no reference is loaded.
   const canvas = document.getElementById('calibCanvas');
   if (!canvas.classList.contains('has-image')) {
     closeCanvasZoom(true);
     goToMeasureStep();
     return;
   }
-  openCanvasZoom('calibCanvas', 'Set Scale — drag a known length on the reference photo, optional');
+  openCanvasZoom('calibCanvas', 'Set Scale: drag a known length on the reference photo, optional');
 }
 
 // ===== Measure wizard: step 2, draw the measurement on the color diff =====
@@ -118,16 +112,14 @@ document.querySelectorAll('.canvas-zoom-btn').forEach(btn => {
     openCanvasZoom(btn.dataset.target, btn.dataset.title);
   });
 });
-// Arrow-wrapped so the referenced functions only need to exist at click time.
 const CANVAS_CLEAR_FNS = {
-  // Clear means "wipe this card": drop the quick box AND its Compare Region copy.
   roiCanvas: () => { clearROI(); clearAllMultiRois(); },
   calibCanvas: () => clearCalibScale(),
 };
 document.getElementById('canvasZoomUndo').addEventListener('click', e => {
   e.stopPropagation();
   if (!measureZoomHome || !measureLines[measureZoomHome.slotKey].length) return;
-  // gray/color mirror the same lines, so pop from both to keep them in sync.
+  // Pop from both mirrored copies.
   measureLines.gray = measureLines.gray.slice(0, -1);
   measureLines.color = measureLines.color.slice(0, -1);
   measureSlots().forEach(s => renderMeasureLayer(document.getElementById(s.imgId), document.getElementById(s.layerId), measureLines[s.key]));
@@ -137,7 +129,7 @@ document.getElementById('canvasZoomClear').addEventListener('click', e => {
   const fn = canvasZoomHome && CANVAS_CLEAR_FNS[canvasZoomHome.canvas.id];
   if (fn) fn();
   if (measureZoomHome) {
-    // Clear both mirrored copies so no stray line survives on the other.
+    // Clear both mirrored copies.
     measureLines.gray = [];
     measureLines.color = [];
     measureSlots().forEach(s => renderMeasureLayer(document.getElementById(s.imgId), document.getElementById(s.layerId), []));
@@ -145,8 +137,7 @@ document.getElementById('canvasZoomClear').addEventListener('click', e => {
 });
 document.getElementById('canvasZoomDone').addEventListener('click', () => {
   if (wizardStep === 'scale') {
-    // "Next": go to the drawing step. Scale is optional — skip it and Measure
-    // just reads in px.
+    // Go to the drawing step (scale is optional).
     closeCanvasZoom(true);
     goToMeasureStep();
     return;

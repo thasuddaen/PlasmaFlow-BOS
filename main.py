@@ -1,13 +1,18 @@
 import base64
 import csv
+import io
 import json
 import os
+import shutil
+import threading
+import uuid
+import zipfile
 from datetime import datetime
 
 import cv2
 import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 app = FastAPI(title="BOS Image Analysis")
@@ -19,18 +24,18 @@ COLORMAPS = {
 }
 
 DEFAULT_COVERAGE_THRESHOLD = 1
-# Median kernel for /diff_preview's smoothing (removes speckle without smearing the jet).
+# Median blur kernel size.
 MEDIAN_KSIZE = 5
+# Extra frames sampled across a clip when suggesting video Auto values.
+SUGGEST_SAMPLE_COUNT = 4
 
-# Fixed (not per-image min/max) diff->white scale, so brightness stays comparable across experiments.
+# Diff-to-white display scale.
 DISPLAY_FULL_SCALE = 64
 
-# The Raw view is a display-only "before" reference (never overlaid, cropped, or
-# exported), so its width is capped to keep responses light on big photos. The main
-# grayscale/color diffs stay full resolution; only this reference image is shrunk.
+# Max width for the Raw preview image.
 RAW_DISPLAY_MAX_W = 2000
 
-# Three accumulating CSVs joined by run_id, minted once per Analyze press.
+# Run log CSV.
 RUNS_FILE = "runs.csv"
 RUNS_HEADER = [
     "run_id", "datetime", "gas_type", "flow_rate", "plasma_status", "plasma_condition",
@@ -43,9 +48,29 @@ ROI_REGIONS_HEADER = [
     "run_id", "roi_name", "role", "mean", "peak", "std", "coverage", "snr_mean", "snr_std",
 ]
 
+# Video mode file storage.
+VIDEOS_DIR = "videos"
+os.makedirs(VIDEOS_DIR, exist_ok=True)
+
+VIDEO_RUNS_FILE = "video_runs.csv"
+VIDEO_RUNS_HEADER = [
+    "run_id", "datetime", "video_filename", "ref_frame", "start_frame", "end_frame",
+    "frame_step", "fps_out", "frames_exported", "colormap", "gain", "noise_floor",
+    "threshold", "align", "denoise", "peak_max", "mean_avg", "coverage_avg",
+    "gas_type", "flow_rate", "plasma_status", "plasma_condition", "cam_type", "focus",
+    "iso", "shutter", "aperture", "nozzle_dist", "lighting", "notes",
+]
+
+# Max frames per video export.
+MAX_EXPORT_FRAMES = 400
+
+# In-memory export jobs, keyed by job_id, so the client can poll render progress.
+EXPORT_JOBS = {}
+EXPORT_JOBS_LOCK = threading.Lock()
+
 
 def _append_csv(path: str, header: list, rows: list):
-    """Append rows to an accumulating CSV, writing the header on first use."""
+    """Appends rows to a CSV file."""
     file_exists = os.path.isfile(path)
     with open(path, mode="a", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
@@ -54,16 +79,11 @@ def _append_csv(path: str, header: list, rows: list):
         writer.writerows(rows)
 
 
-CORNER_FRACTION = 0.15  # outer 15% x 15% of each corner, used only for alignment (never near the jet)
+CORNER_FRACTION = 0.15  # corner patch size for alignment
 
 
 def _phase_corr_shift(ref_patch: np.ndarray, test_patch: np.ndarray) -> tuple:
-    """(dx, dy) shift of test_patch relative to ref_patch via phase correlation.
-
-    Returns (0, 0) rather than raising when the patch is too small for a Hanning
-    window (needs >1 px per side) or when phaseCorrelate returns a non-finite value
-    on a flat/degenerate patch, so alignment never crashes the request.
-    """
+    """Returns the phase-correlation shift between two patches."""
     if ref_patch.shape[0] < 2 or ref_patch.shape[1] < 2:
         return 0.0, 0.0
     win = cv2.createHanningWindow((ref_patch.shape[1], ref_patch.shape[0]), cv2.CV_32F)
@@ -74,15 +94,10 @@ def _phase_corr_shift(ref_patch: np.ndarray, test_patch: np.ndarray) -> tuple:
 
 
 def _estimate_shift(ref_gray: np.ndarray, test_gray: np.ndarray) -> dict:
-    """Estimate a whole-frame rigid shift from the four corner patches only.
-
-    Corners avoid the jet in the middle, so the BOS signal doesn't bias the shift.
-    Returns the median (dx, dy) plus each corner's estimate. Tiny images (< 4 px) skip.
-    """
+    """Estimates the whole-frame shift from the four image corners."""
     H, W = ref_gray.shape
     if H < 4 or W < 4:
         return {"dx": 0.0, "dy": 0.0, "corners": {}}
-    # At least 2 px per side (phaseCorrelate needs > 1), never larger than the image.
     ch = min(H, max(2, int(H * CORNER_FRACTION)))
     cw = min(W, max(2, int(W * CORNER_FRACTION)))
     corners = {
@@ -107,13 +122,7 @@ def _estimate_shift(ref_gray: np.ndarray, test_gray: np.ndarray) -> dict:
 
 def compute_diff(ref_bytes: bytes, test_bytes: bytes, roi_norm: tuple = None, align: bool = False,
                   denoise: bool = False):
-    """Grayscale absolute difference of ref/test. Returns (diff, shift_info).
-
-    Shared by run_bos, /suggest_params, /analyze_rois, /diff_preview. roi_norm (normalized
-    x,y,w,h) crops both images first. align warps test back by the corner-measured shift
-    (shift_info holds it, else None). denoise median-blurs the diff — a real preprocessing
-    step that moves peak/mean/coverage, unlike the display-only noise_floor.
-    """
+    """Computes the grayscale absolute difference between two images."""
     ref = cv2.imdecode(np.frombuffer(ref_bytes, np.uint8), cv2.IMREAD_COLOR)
     test = cv2.imdecode(np.frombuffer(test_bytes, np.uint8), cv2.IMREAD_COLOR)
     if ref is None or test is None:
@@ -129,8 +138,7 @@ def compute_diff(ref_bytes: bytes, test_bytes: bytes, roi_norm: tuple = None, al
     if align:
         shift_info = _estimate_shift(ref_gray, test_gray)
         dx, dy = shift_info["dx"], shift_info["dy"]
-        # phaseCorrelate(ref, test) reports how far test has moved from ref, so we
-        # warp test back by the negative of that to undo the shift.
+        # Undo the measured shift.
         M = np.array([[1, 0, -dx], [0, 1, -dy]], dtype=np.float32)
         test_gray = cv2.warpAffine(
             test_gray, M, (test_gray.shape[1], test_gray.shape[0]),
@@ -140,7 +148,7 @@ def compute_diff(ref_bytes: bytes, test_bytes: bytes, roi_norm: tuple = None, al
     if roi_norm is not None:
         nx, ny, nw, nh = roi_norm
         H, W = ref_gray.shape
-        # Clamp to image bounds so a slightly out-of-range selection stays valid.
+        # Clamp ROI to image bounds.
         rx = max(0, min(int(nx * W), W - 1))
         ry = max(0, min(int(ny * H), H - 1))
         rw = min(max(1, int(nw * W)), W - rx)
@@ -166,26 +174,20 @@ def run_bos(
     denoise: bool = False,
     control_peak: float = None,
     control_mean: float = None,
+    ref_seconds: float = None,
 ) -> tuple:
-    """Compute the BOS diff and return (rendered images + stats dict, diff_full).
-
-    Stats come from the raw diff (after align/denoise), never the display render.
-    The rendered images are always full-frame so framing stays comparable across runs;
-    roi_norm only scopes which pixels the peak/mean/coverage stats use. diff_full is
-    returned so callers (e.g. /analyze's ROI list) can reuse it instead of recomputing.
-    """
+    """Runs the full BOS diff pipeline and renders the result images."""
     diff_full, shift_info = compute_diff(ref_bytes, test_bytes, None, align=align, denoise=denoise)
-    # Pre-footer size: the served PNG is taller (footer band), and normalized ROI coords
-    # are fractions of this, so the client needs it to map them back to pixels.
+    # Pre-footer image size.
     img_h, img_w = diff_full.shape
     stats_diff = _crop_diff(diff_full, roi_norm) if roi_norm is not None else diff_full
 
-    # peak = 99th percentile, a robust max that ignores lone noise pixels.
+    # Peak = 99th percentile.
     peak = int(round(float(np.percentile(stats_diff, 99))))
     mean = round(float(stats_diff.mean()), 2)
     coverage = round(float(np.count_nonzero(stats_diff > threshold)) / stats_diff.size * 100.0, 2)
 
-    # --- Display rendering (full frame, does not affect stats) ---
+    # Display rendering.
     render_diff = diff_full
 
     if noise_floor > 0:
@@ -198,19 +200,25 @@ def run_bos(
     cmap = COLORMAPS.get(colormap.upper(), cv2.COLORMAP_JET)
     diff_color = cv2.applyColorMap(diff_vis, cmap)
 
-    align_text = f"Align: {'ON' if align else 'OFF'}"
-    denoise_text = f"Denoise: {'ON' if denoise else 'OFF'}"
+    if ref_seconds is not None:
+        # Video mode: show which second the reference frame came from instead
+        # of the align/denoise flags, which stay fixed for the whole export.
+        ref_m, ref_s = divmod(int(round(ref_seconds)), 60)
+        settings_extra = f"RefTime: {ref_m:02d}:{ref_s:02d}"
+    else:
+        align_text = f"Align: {'ON' if align else 'OFF'}"
+        denoise_text = f"Denoise: {'ON' if denoise else 'OFF'}"
+        settings_extra = f"{align_text} | {denoise_text}"
     roi_text = ""
     if roi_norm is not None:
         _, _, nw, nh = roi_norm
         roi_text = f" | ROI: {nw * 100:.0f}%x{nh * 100:.0f}%"
-    # Settings on one line, results on the next; Cov shows its threshold inline.
     footer = [
         f"Cmap: {colormap.upper()} | Gain: {gain}x | NoiseFloor: {noise_floor} | "
-        f"Thresh: {threshold} | {align_text} | {denoise_text}{roi_text}",
+        f"Thresh: {threshold} | {settings_extra}{roi_text}",
         f"Peak: {peak} | Mean: {mean} | Cov: {coverage}% (diff>{threshold})",
     ]
-    # Stamp the noise baseline into the image too, so the comparison travels with it.
+    # Noise baseline footer line.
     if control_peak is not None and control_mean is not None:
         footer.append(f"Noise Baseline (Ref1 vs Ref2): Peak: {control_peak}, Mean: {control_mean}")
 
@@ -219,19 +227,16 @@ def run_bos(
     _, gray_buf = cv2.imencode(".png", final_gray)
     _, color_buf = cv2.imencode(".png", final_color)
 
-    # Raw view: the untouched diff (no align/denoise/floor/gain) as a fixed "before"
-    # reference. Recompute only if this run had align/denoise on; otherwise diff_full
-    # already is the raw diff and gets reused.
+    # Raw (unprocessed) diff.
     if align or denoise:
         diff_raw_full, _ = compute_diff(ref_bytes, test_bytes, None, align=False, denoise=False)
     else:
-        # align/denoise were off, so diff_full already is the raw diff — reuse it.
         diff_raw_full = diff_full
     raw_stats_diff = _crop_diff(diff_raw_full, roi_norm) if roi_norm is not None else diff_raw_full
     raw_peak = int(round(float(np.percentile(raw_stats_diff, 99))))
     raw_mean = round(float(raw_stats_diff.mean()), 2)
     raw_vis = np.clip(diff_raw_full.astype(np.float32) * scale, 0, 255).astype(np.uint8)
-    # Shrink the reference image for display (stats above already came from full res).
+    # Shrink for display.
     if raw_vis.shape[1] > RAW_DISPLAY_MAX_W:
         rs = RAW_DISPLAY_MAX_W / raw_vis.shape[1]
         raw_vis = cv2.resize(raw_vis, (RAW_DISPLAY_MAX_W, max(1, int(round(raw_vis.shape[0] * rs)))),
@@ -245,10 +250,10 @@ def run_bos(
     final_raw = _stamp_footer(raw_vis, raw_footer)
     _, raw_buf = cv2.imencode(".png", final_raw)
 
-    # Thresholded view: matches the same threshold coverage % is counted against.
+    # Thresholded view.
     thresh_vis = np.where(diff_full > threshold, 255, 0).astype(np.uint8)
     thresh_footer = [
-        f"THRESHOLDED - threshold: {threshold} | {align_text} | {denoise_text}",
+        f"THRESHOLDED - threshold: {threshold} | {settings_extra}",
         f"Coverage: {coverage}%",
     ]
     if control_peak is not None and control_mean is not None:
@@ -274,19 +279,14 @@ def run_bos(
 
 
 def _stamp_footer(img, lines):
-    """Stamp a parameter footer onto an image (gray or BGR).
-
-    lines: footer rows with segments joined by " | ". A row too wide for the image
-    wraps onto continuation rows.
-    """
+    """Stamps a text footer onto an image."""
     h, w = img.shape[:2]
     font = cv2.FONT_HERSHEY_SIMPLEX
     font_scale = max(0.5, w / 1200)
     thickness = max(1, int(w / 1000))
     text_h = max(cv2.getTextSize(line, font, font_scale, thickness)[0][1] for line in lines)
 
-    # Wrap each logical line on " | " so an overly long one grows taller (more
-    # rows) rather than clipping off the right edge or shrinking the font.
+    # Wrap long lines.
     rows = []
     for line in lines:
         current = ""
@@ -294,7 +294,7 @@ def _stamp_footer(img, lines):
             candidate = f"{current} | {seg}" if current else seg
             if current and cv2.getTextSize(candidate, font, font_scale, thickness)[0][0] + 40 > w:
                 rows.append(current)
-                # Lead the continuation with "|" so it reads as part of the line above.
+                # Continuation line prefix.
                 current = f"| {seg}"
             else:
                 current = candidate
@@ -312,8 +312,7 @@ def _stamp_footer(img, lines):
         footer = np.zeros((footer_h, w, 3), dtype=np.uint8)
         text_color = (255, 255, 255)
 
-    # Center the block of rows vertically; for one row this is the same
-    # footer_h/2 + text_h/2 baseline as before.
+    # Center rows vertically.
     top_pad = (footer_h - line_h * len(rows)) / 2
     for i, row in enumerate(rows):
         text_y = int(top_pad + (i + 0.5) * line_h + text_h / 2)
@@ -323,7 +322,20 @@ def _stamp_footer(img, lines):
 
 @app.get("/")
 async def root():
+    """Landing page."""
+    return FileResponse("static/home.html")
+
+
+@app.get("/reftest")
+async def reftest_page():
+    """Ref/Test photo analysis page."""
     return FileResponse("static/index.html")
+
+
+@app.get("/video")
+async def video_page():
+    """Video mode page."""
+    return FileResponse("static/video.html")
 
 
 @app.post("/analyze")
@@ -357,11 +369,11 @@ async def analyze(
     Light: str = Form(""),
     Notes: str = Form(""),
 ):
-    """Run the main BOS analysis and commit one run to runs.csv (plus roi_regions.csv if `rois` is sent)."""
+    """Runs BOS analysis and logs the run."""
     ref_bytes = await reference.read()
     test_bytes = await test.read()
 
-    # A zero-size ROI means "no selection" — analyze the full image.
+    # Empty ROI means whole image.
     roi_norm = (roi_x, roi_y, roi_w, roi_h) if roi_w > 0 and roi_h > 0 else None
 
     try:
@@ -373,7 +385,7 @@ async def analyze(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    # ROI list samples diff_full (already computed by run_bos) rather than recomputing.
+    # Reuses diff_full from run_bos.
     roi_result = None
     if rois:
         try:
@@ -386,10 +398,8 @@ async def analyze(
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc))
 
-    # --- Commit this run to the linked CSVs (one shared run_id) ---
+    # Log the run.
     now = datetime.now()
-    # Microsecond resolution so rapid calls (Compare's OFF/ON pair, the baseline run)
-    # can't collide on the same run_id and scramble the CSV join.
     run_id = now.strftime("%Y%m%d_%H%M%S_%f")
     timestamp = now.strftime("%Y-%m-%d %H:%M:%S")
 
@@ -416,6 +426,29 @@ async def analyze(
     return result
 
 
+def _suggest_levels(diff) -> tuple:
+    """Noise floor and threshold from the noise itself, not the signal.
+
+    Most pixels in a BOS diff are flat background. The median sits in that
+    background, and the median absolute deviation (MAD) measures its spread
+    while ignoring the bright flow pixels. Setting the floor a few spreads
+    above the background hides the noise but keeps real flow. This does not
+    creep up when the signal gets stronger, which the old percentile method
+    did.
+    """
+    d = diff.astype(np.float32).ravel()
+    med = float(np.median(d))
+    mad = float(np.median(np.abs(d - med)))
+    sigma = 1.4826 * mad          # MAD to standard-deviation estimate
+    if sigma < 1.0:
+        sigma = 1.0               # keep a small band on very flat images
+    floor = int(round(min(60, max(0, med + 3.0 * sigma))))
+    thresh = int(round(min(80, max(1, med + 4.0 * sigma))))
+    if thresh < floor:
+        thresh = floor
+    return floor, thresh
+
+
 @app.post("/suggest_params")
 async def suggest_params(
     reference: UploadFile = File(...),
@@ -427,13 +460,11 @@ async def suggest_params(
     align: bool = Form(False),
     denoise: bool = Form(False),
 ):
-    """Suggest noise_floor (95th pct) and threshold (99th pct) from the same diff as run_bos, assuming the region is mostly background."""
+    """Suggests noise_floor and threshold from the diff."""
     ref_bytes = await reference.read()
     test_bytes = await test.read()
 
-    # A zero-size ROI means "no selection" — analyze the full image. Same as run_bos,
-    # this only scopes which pixels the suggested values are computed from -- there's
-    # no image to crop here anyway, just numbers.
+    # Empty ROI means whole image.
     roi_norm = (roi_x, roi_y, roi_w, roi_h) if roi_w > 0 and roi_h > 0 else None
 
     try:
@@ -443,14 +474,12 @@ async def suggest_params(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    return {
-        "noise_floor": int(round(float(np.percentile(diff, 95)))),
-        "threshold": int(round(float(np.percentile(diff, 99)))),
-    }
+    floor, thresh = _suggest_levels(diff)
+    return {"noise_floor": floor, "threshold": thresh}
 
 
 def _crop_diff(diff, roi_norm: tuple):
-    """Crop a full-image diff to a normalized (x, y, w, h) ROI (same clamping as compute_diff)."""
+    """Crops a diff to a normalized ROI."""
     nx, ny, nw, nh = roi_norm
     H, W = diff.shape
     rx = max(0, min(int(nx * W), W - 1))
@@ -461,7 +490,7 @@ def _crop_diff(diff, roi_norm: tuple):
 
 
 def _roi_stats(sub, threshold: int) -> dict:
-    """Per-ROI stats matching /analyze's definitions (std doubles as the noise proxy for SNR)."""
+    """Computes stats for one ROI."""
     return {
         "mean": round(float(sub.mean()), 2),
         "peak": int(round(float(np.percentile(sub, 99)))),
@@ -472,7 +501,7 @@ def _roi_stats(sub, threshold: int) -> dict:
 
 
 def analyze_roi_list(diff, roi_list: list, threshold: int) -> dict:
-    """Per-region stats + SNR for named ROIs, shared by /analyze_rois and /analyze. role="background" ROIs set the noise reference. Raises ValueError on a malformed entry."""
+    """Computes stats and SNR for a list of named ROIs."""
     rows = []
     bg_means, bg_stds = [], []
     for i, roi in enumerate(roi_list):
@@ -514,7 +543,7 @@ async def analyze_rois(
     align: bool = Form(False),
     denoise: bool = Form(False),
 ):
-    """Analyze named ROIs (`rois` = JSON list of {name, x, y, w, h, role}) against one shared diff. Display-only, no logging."""
+    """Analyzes named ROIs against one diff. Display-only."""
     ref_bytes = await reference.read()
     test_bytes = await test.read()
 
@@ -525,7 +554,6 @@ async def analyze_rois(
     if not isinstance(roi_list, list) or not roi_list:
         raise HTTPException(status_code=400, detail="rois must be a non-empty list.")
 
-    # Full-image diff once; each ROI is just a crop of it.
     try:
         diff, _ = compute_diff(ref_bytes, test_bytes, None, align=align, denoise=denoise)
         return analyze_roi_list(diff, roi_list, threshold)
@@ -539,7 +567,7 @@ async def diff_preview(
     test: UploadFile = File(...),
     align: bool = Form(False),
 ):
-    """Return a contrast-stretched diff for placing an ROI (the reference alone shows no jet). Display-only, never used for measurement."""
+    """Returns a contrast-stretched diff preview."""
     ref_bytes = await reference.read()
     test_bytes = await test.read()
 
@@ -550,7 +578,7 @@ async def diff_preview(
 
     diff = cv2.medianBlur(diff, MEDIAN_KSIZE)
 
-    # Contrast-stretch to the 2nd-98th percentile so faint jets become visible.
+    # Contrast stretch.
     lo, hi = np.percentile(diff, (2, 98))
     if hi <= lo:
         hi = lo + 1.0
@@ -563,6 +591,449 @@ async def diff_preview(
         "width": W,
         "height": H,
     }
+
+
+# ===== Video mode =====
+
+def _video_path(video_id: str) -> str:
+    """Resolves a video_id to its file path."""
+    folder = os.path.join(VIDEOS_DIR, video_id)
+    if not os.path.isdir(folder):
+        raise HTTPException(status_code=404, detail="Unknown video_id. Upload the video first.")
+    for name in os.listdir(folder):
+        if name.startswith("source."):
+            return os.path.join(folder, name)
+    raise HTTPException(status_code=404, detail="Video file missing on server.")
+
+
+def _open_capture(video_id: str):
+    """Opens a VideoCapture for a video_id."""
+    path = _video_path(video_id)
+    cap = cv2.VideoCapture(path)
+    if not cap.isOpened():
+        cap.release()
+        raise HTTPException(status_code=400, detail="Could not open video file.")
+    return cap, path
+
+
+def _read_frame(cap, index: int) -> np.ndarray:
+    """Reads one frame by index."""
+    frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    if frame_count > 0:
+        index = max(0, min(index, frame_count - 1))
+    else:
+        index = max(0, index)
+    cap.set(cv2.CAP_PROP_POS_FRAMES, index)
+    ok, frame = cap.read()
+    if not ok or frame is None:
+        raise HTTPException(status_code=400, detail=f"Could not read frame {index} from video.")
+    return frame
+
+
+def _encode_png_bytes(frame: np.ndarray) -> bytes:
+    ok, buf = cv2.imencode(".png", frame)
+    if not ok:
+        raise HTTPException(status_code=500, detail="Failed to encode frame.")
+    return buf.tobytes()
+
+
+@app.post("/video/upload")
+async def video_upload(video: UploadFile = File(...)):
+    """Saves an uploaded video and returns its metadata."""
+    video_id = uuid.uuid4().hex
+    folder = os.path.join(VIDEOS_DIR, video_id)
+    os.makedirs(folder, exist_ok=True)
+    ext = os.path.splitext(video.filename or "")[1] or ".mp4"
+    dest = os.path.join(folder, f"source{ext}")
+    with open(dest, "wb") as f:
+        f.write(await video.read())
+
+    cap = cv2.VideoCapture(dest)
+    if not cap.isOpened():
+        cap.release()
+        shutil.rmtree(folder, ignore_errors=True)
+        raise HTTPException(status_code=400, detail="Could not open uploaded video. Check the file format.")
+
+    fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
+    frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    cap.release()
+
+    if frame_count <= 0:
+        # Fallback: scan frames manually.
+        cap = cv2.VideoCapture(dest)
+        frame_count = 0
+        while True:
+            ok, _ = cap.read()
+            if not ok:
+                break
+            frame_count += 1
+        cap.release()
+
+    if frame_count <= 0:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise HTTPException(status_code=400, detail="Video has no readable frames.")
+
+    return {
+        "video_id": video_id,
+        "filename": video.filename,
+        "fps": round(fps, 3) if fps else None,
+        "frame_count": frame_count,
+        "width": width,
+        "height": height,
+        "duration": round(frame_count / fps, 2) if fps else None,
+    }
+
+
+@app.get("/video/{video_id}/frame/{index}")
+async def video_frame(video_id: str, index: int):
+    """Returns one video frame as JPEG."""
+    cap, _ = _open_capture(video_id)
+    try:
+        frame = _read_frame(cap, index)
+    finally:
+        cap.release()
+    ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 88])
+    if not ok:
+        raise HTTPException(status_code=500, detail="Failed to encode frame.")
+    return Response(content=buf.tobytes(), media_type="image/jpeg")
+
+
+@app.post("/video/{video_id}/analyze_frame")
+async def video_analyze_frame(
+    video_id: str,
+    ref_frame: int = Form(...),
+    test_frame: int = Form(...),
+    colormap: str = Form("JET"),
+    gain: float = Form(1.0),
+    threshold: int = Form(DEFAULT_COVERAGE_THRESHOLD),
+    noise_floor: int = Form(0),
+    align: bool = Form(False),
+    denoise: bool = Form(False),
+    roi_x: float = Form(0.0),
+    roi_y: float = Form(0.0),
+    roi_w: float = Form(0.0),
+    roi_h: float = Form(0.0),
+):
+    """Diffs two frames of a video. Display-only."""
+    cap, _ = _open_capture(video_id)
+    try:
+        fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
+        ref_arr = _read_frame(cap, ref_frame)
+        test_arr = _read_frame(cap, test_frame)
+    finally:
+        cap.release()
+
+    ref_seconds = (ref_frame / fps) if fps else None
+    roi_norm = (roi_x, roi_y, roi_w, roi_h) if roi_w > 0 and roi_h > 0 else None
+    try:
+        result, _ = run_bos(
+            _encode_png_bytes(ref_arr), _encode_png_bytes(test_arr), colormap,
+            gain=gain, threshold=threshold, noise_floor=noise_floor,
+            roi_norm=roi_norm, align=align, denoise=denoise, ref_seconds=ref_seconds,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    result["ref_frame"] = ref_frame
+    result["test_frame"] = test_frame
+    return result
+
+
+@app.post("/video/{video_id}/suggest_params")
+async def video_suggest_params(
+    video_id: str,
+    ref_frame: int = Form(...),
+    test_frame: int = Form(...),
+    roi_x: float = Form(0.0),
+    roi_y: float = Form(0.0),
+    roi_w: float = Form(0.0),
+    roi_h: float = Form(0.0),
+    align: bool = Form(False),
+    denoise: bool = Form(False),
+):
+    """Suggests noise_floor and threshold for the whole clip.
+
+    The chosen floor and threshold get applied to every frame on export, so
+    one frame pair is a weak basis. This diffs the reference against several
+    frames spread across the clip and takes the median of each suggestion,
+    which lands on levels that hold up across the whole video.
+    """
+    cap, _ = _open_capture(video_id)
+    try:
+        frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        # Sample the current test frame plus a few spread across the clip.
+        sample_frames = {test_frame}
+        if frame_count > 1:
+            for i in range(1, SUGGEST_SAMPLE_COUNT + 1):
+                sample_frames.add(int(round(i * (frame_count - 1) / (SUGGEST_SAMPLE_COUNT + 1))))
+        sample_frames.discard(ref_frame)
+        if not sample_frames:
+            sample_frames = {test_frame}
+
+        ref_bytes = _encode_png_bytes(_read_frame(cap, ref_frame))
+        roi_norm = (roi_x, roi_y, roi_w, roi_h) if roi_w > 0 and roi_h > 0 else None
+
+        floors, threshs = [], []
+        for idx in sorted(sample_frames):
+            try:
+                test_arr = _read_frame(cap, idx)
+                diff, _ = compute_diff(ref_bytes, _encode_png_bytes(test_arr), None, align=align, denoise=denoise)
+                if roi_norm is not None:
+                    diff = _crop_diff(diff, roi_norm)
+            except (ValueError, HTTPException):
+                continue
+            f, t = _suggest_levels(diff)
+            floors.append(f)
+            threshs.append(t)
+    finally:
+        cap.release()
+
+    if not floors:
+        raise HTTPException(status_code=400, detail="Could not read frames to suggest values.")
+
+    return {
+        "noise_floor": int(round(float(np.median(floors)))),
+        "threshold": int(round(float(np.median(threshs)))),
+    }
+
+
+def _run_export_job(job_id: str, video_id: str, params: dict):
+    """Renders the diff video(s) in a background thread, updating job progress."""
+    job = EXPORT_JOBS[job_id]
+    frame_indices = params["frame_indices"]
+    roi_norm = params["roi_norm"]
+    include_color = params["include_color"]
+    include_gray = params["include_gray"]
+    out_fps = params["out_fps"]
+
+    cap = cv2.VideoCapture(params["path"])
+    export_fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
+    ref_seconds = (params["ref_frame"] / export_fps) if export_fps else None
+    color_path = os.path.join(VIDEOS_DIR, video_id, f"export_color_{job_id}.mp4")
+    gray_path = os.path.join(VIDEOS_DIR, video_id, f"export_gray_{job_id}.mp4")
+    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+    color_writer = None
+    gray_writer = None
+    stats_rows = []
+    peaks, means, coverages = [], [], []
+
+    try:
+        ref_bytes = params["ref_bytes"]
+        for i, idx in enumerate(frame_indices):
+            if job.get("cancelled"):
+                return
+            ok = cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
+            read_ok, test_arr = cap.read()
+            if not read_ok or test_arr is None:
+                job["error"] = f"Could not read frame {idx}."
+                return
+            result, _ = run_bos(
+                ref_bytes, _encode_png_bytes(test_arr), params["colormap"],
+                gain=params["gain"], threshold=params["threshold"], noise_floor=params["noise_floor"],
+                roi_norm=roi_norm, align=params["align"], denoise=params["denoise"], ref_seconds=ref_seconds,
+            )
+
+            if include_color:
+                color_img = cv2.imdecode(np.frombuffer(base64.b64decode(result["color"]), np.uint8), cv2.IMREAD_COLOR)
+                if color_writer is None:
+                    ch, cw = color_img.shape[:2]
+                    color_writer = cv2.VideoWriter(color_path, fourcc, out_fps, (cw, ch))
+                color_writer.write(color_img)
+            if include_gray:
+                gray_img = cv2.imdecode(np.frombuffer(base64.b64decode(result["grayscale"]), np.uint8), cv2.IMREAD_GRAYSCALE)
+                gray_bgr = cv2.cvtColor(gray_img, cv2.COLOR_GRAY2BGR)
+                if gray_writer is None:
+                    gh, gw = gray_bgr.shape[:2]
+                    gray_writer = cv2.VideoWriter(gray_path, fourcc, out_fps, (gw, gh))
+                gray_writer.write(gray_bgr)
+
+            stats = result["stats"]
+            shift = result.get("align_shift") or {}
+            stats_rows.append([idx, stats["peak"], stats["mean"], stats["coverage"],
+                               shift.get("dx", ""), shift.get("dy", "")])
+            peaks.append(stats["peak"]); means.append(stats["mean"]); coverages.append(stats["coverage"])
+            job["progress"] = i + 1
+    except Exception as exc:  # noqa: BLE001 - surface any render error to the client
+        job["error"] = str(exc)
+        return
+    finally:
+        cap.release()
+        if color_writer is not None:
+            color_writer.release()
+        if gray_writer is not None:
+            gray_writer.release()
+        # Drop partial temp files if the render was cancelled or errored out.
+        if job.get("cancelled") or job.get("error"):
+            for p in (color_path, gray_path):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+
+    if job.get("cancelled"):
+        return
+
+    csv_buf = io.StringIO()
+    writer = csv.writer(csv_buf)
+    writer.writerow(["frame_index", "peak", "mean", "coverage", "align_dx", "align_dy"])
+    writer.writerows(stats_rows)
+
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        if include_color and os.path.isfile(color_path):
+            zf.write(color_path, "diff_color.mp4")
+        if include_gray and os.path.isfile(gray_path):
+            zf.write(gray_path, "diff_gray.mp4")
+        zf.writestr("frame_stats.csv", csv_buf.getvalue())
+
+    for p in (color_path, gray_path):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+
+    now = datetime.now()
+    run_id = now.strftime("%Y%m%d_%H%M%S_%f")
+    _append_csv(VIDEO_RUNS_FILE, VIDEO_RUNS_HEADER, [[
+        run_id, now.strftime("%Y-%m-%d %H:%M:%S"), os.path.basename(params["path"]),
+        params["ref_frame"], frame_indices[0], frame_indices[-1], params["frame_step"],
+        round(out_fps, 3), len(frame_indices), params["colormap"], params["gain"],
+        params["noise_floor"], params["threshold"], "ON" if params["align"] else "OFF",
+        "ON" if params["denoise"] else "OFF",
+        max(peaks) if peaks else "", round(sum(means) / len(means), 2) if means else "",
+        round(sum(coverages) / len(coverages), 2) if coverages else "",
+        params["gas_type"], params["flow_rate"], params["plasma_status"], params["plasma_condition"],
+        params["CamType"], params["Focus"], params["Iso"], params["Shutter"], params["Aperture"],
+        params["NozDist"], params["Light"], params["Notes"],
+    ]])
+
+    job["zip"] = zip_buf.getvalue()
+    job["filename"] = f"bos_video_diff_{run_id}.zip"
+    job["done"] = True
+
+
+@app.post("/video/{video_id}/export_start")
+async def video_export_start(
+    video_id: str,
+    ref_frame: int = Form(...),
+    start_frame: int = Form(...),
+    end_frame: int = Form(...),
+    frame_step: int = Form(1),
+    fps_out: float = Form(None),
+    include_color: bool = Form(True),
+    include_gray: bool = Form(True),
+    colormap: str = Form("JET"),
+    gain: float = Form(1.0),
+    threshold: int = Form(DEFAULT_COVERAGE_THRESHOLD),
+    noise_floor: int = Form(0),
+    align: bool = Form(False),
+    denoise: bool = Form(False),
+    roi_x: float = Form(0.0),
+    roi_y: float = Form(0.0),
+    roi_w: float = Form(0.0),
+    roi_h: float = Form(0.0),
+    gas_type: str = Form("None"),
+    flow_rate: str = Form(""),
+    plasma_status: str = Form("OFF"),
+    plasma_condition: str = Form(""),
+    CamType: str = Form(""),
+    Focus: str = Form(""),
+    Iso: str = Form(""),
+    Shutter: str = Form(""),
+    Aperture: str = Form(""),
+    NozDist: str = Form(""),
+    Light: str = Form(""),
+    Notes: str = Form(""),
+):
+    """Validates the request, starts a background render, and returns a job_id."""
+    if not include_color and not include_gray:
+        raise HTTPException(status_code=400, detail="Select at least one output: color or grayscale.")
+
+    frame_step = max(1, frame_step)
+    if end_frame < start_frame:
+        raise HTTPException(status_code=400, detail="end_frame must be >= start_frame.")
+
+    frame_indices = list(range(start_frame, end_frame + 1, frame_step))
+    if not frame_indices:
+        raise HTTPException(status_code=400, detail="No frames selected.")
+    if len(frame_indices) > MAX_EXPORT_FRAMES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{len(frame_indices)} frames selected, max is {MAX_EXPORT_FRAMES}. Increase Frame step.",
+        )
+
+    cap, path = _open_capture(video_id)
+    src_fps = cap.get(cv2.CAP_PROP_FPS) or 10.0
+    out_fps = fps_out if fps_out and fps_out > 0 else max(1.0, src_fps / frame_step)
+    try:
+        ref_arr = _read_frame(cap, ref_frame)
+    finally:
+        cap.release()
+    ref_bytes = _encode_png_bytes(ref_arr)
+
+    roi_norm = (roi_x, roi_y, roi_w, roi_h) if roi_w > 0 and roi_h > 0 else None
+
+    job_id = uuid.uuid4().hex
+    with EXPORT_JOBS_LOCK:
+        EXPORT_JOBS[job_id] = {"progress": 0, "total": len(frame_indices), "done": False, "error": None}
+
+    params = {
+        "path": path, "ref_frame": ref_frame, "ref_bytes": ref_bytes, "frame_indices": frame_indices,
+        "frame_step": frame_step, "out_fps": out_fps, "roi_norm": roi_norm,
+        "include_color": include_color, "include_gray": include_gray,
+        "colormap": colormap, "gain": gain, "threshold": threshold, "noise_floor": noise_floor,
+        "align": align, "denoise": denoise,
+        "gas_type": gas_type, "flow_rate": flow_rate, "plasma_status": plasma_status,
+        "plasma_condition": plasma_condition, "CamType": CamType, "Focus": Focus, "Iso": Iso,
+        "Shutter": Shutter, "Aperture": Aperture, "NozDist": NozDist, "Light": Light, "Notes": Notes,
+    }
+    threading.Thread(target=_run_export_job, args=(job_id, video_id, params), daemon=True).start()
+
+    return {"job_id": job_id, "total": len(frame_indices)}
+
+
+@app.get("/video/{video_id}/export_status/{job_id}")
+async def video_export_status(video_id: str, job_id: str):
+    """Reports render progress for a job."""
+    job = EXPORT_JOBS.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Unknown or expired job.")
+    return {
+        "progress": job["progress"], "total": job["total"],
+        "done": job["done"], "error": job["error"], "ready": job["done"] and job.get("zip") is not None,
+    }
+
+
+@app.post("/video/{video_id}/export_cancel/{job_id}")
+async def video_export_cancel(video_id: str, job_id: str):
+    """Flags a running render job to stop and frees it."""
+    job = EXPORT_JOBS.get(job_id)
+    if job is None:
+        return {"cancelled": True}
+    job["cancelled"] = True
+    with EXPORT_JOBS_LOCK:
+        EXPORT_JOBS.pop(job_id, None)
+    return {"cancelled": True}
+
+
+@app.get("/video/{video_id}/export_download/{job_id}")
+async def video_export_download(video_id: str, job_id: str):
+    """Returns the finished ZIP and frees the job."""
+    job = EXPORT_JOBS.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Unknown or expired job.")
+    if job["error"]:
+        raise HTTPException(status_code=400, detail=job["error"])
+    if not job["done"] or job.get("zip") is None:
+        raise HTTPException(status_code=409, detail="Render not finished yet.")
+    with EXPORT_JOBS_LOCK:
+        EXPORT_JOBS.pop(job_id, None)
+    return Response(
+        content=job["zip"],
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{job["filename"]}"'},
+    )
 
 
 app.mount("/static", StaticFiles(directory="static"), name="static")

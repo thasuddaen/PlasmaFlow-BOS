@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#16181a" />
+  <title>PlasmaFlow-BOS</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e6e7e9' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 15c3 0 3-7 6-7s3 9 6 9 3-7 6-7'/%3E%3C/svg%3E" />
+  <meta name="description" content="Background-oriented schlieren tool for visualizing gas jet and plasma actuator flow." />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="/static/css/style.css?v=9" />
+  <link rel="stylesheet" href="/static/css/home.css?v=7" />
+</head>
+<body class="home-body">
+
+  <div class="app-header home-header">
+    <div class="brand">
+      <div>
+        <h1>PlasmaFlow<span class="brand-accent">BOS</span></h1>
+        <div class="sub">BOS diff imaging & flow analysis for gas jets and plasma actuators</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="home-container">
+    <h2 class="home-title">Choose a mode</h2>
+
+    <div class="mode-list">
+      <a class="mode-row" href="/video">
+        <div class="mode-row-text">
+          <h3>Video Mode</h3>
+          <p>Upload one clip, pick a reference frame, then play the rest as a live diff. Exports a diff video and per-frame stats.</p>
+        </div>
+        <span class="mode-row-arrow" aria-hidden="true">&rarr;</span>
+      </a>
+
+      <a class="mode-row" href="/reftest">
+        <div class="mode-row-text">
+          <h3>Ref / Test Mode</h3>
+          <p>Compare two photos, flow off vs flow on, with ROI, SNR, noise baseline, and CSV export.</p>
+        </div>
+        <span class="mode-row-arrow" aria-hidden="true">&rarr;</span>
+      </a>
+    </div>
+  </div>
+
+  <div class="app-footer">
+    <span class="ft-name">PlasmaFlow-BOS</span>
+    <span class="ft-sep">&middot;</span>
+    <span>Runs locally.</span>
+  </div>
+
+</body>
+</html>

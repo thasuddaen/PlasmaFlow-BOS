@@ -1,7 +1,4 @@
 // Scale calibration: trace a known length on the reference to read sizes in mm.
-
-// px/mm is measured in the reference image's own pixels — the same space the
-// Measure tool reports lengths in — so it maps 1:1. All client-side.
 const calibCanvas = document.getElementById('calibCanvas');
 const calibCtx = calibCanvas.getContext('2d');
 let calibImg = new Image();
@@ -25,7 +22,7 @@ function loadRefToCalibCanvas(file) {
       calibCanvas.height = Math.round(img.naturalHeight * scale);
       document.getElementById('calibPlaceholder').style.display = 'none';
       calibCanvas.classList.add('has-image');
-      // Drop any line traced on the previous photo (the saved scale stays).
+      // Drop the previous line; the saved scale stays.
       calibLine = null;
       updateCalibInfo();
       drawCalibCanvas();
@@ -71,10 +68,8 @@ calibCanvas.addEventListener('mousedown', e => {
   calibDownClient = { x: e.clientX, y: e.clientY };
   calibDragging = true; calibStart = calibPos(e); calibEnd = calibStart; calibLine = null; drawCalibCanvas();
 });
-// snapAxis (from measure.js) locks to horizontal/vertical near those angles —
-// a ruler is nearly always shot straight.
 calibCanvas.addEventListener('mousemove', e => { if (!calibDragging) return; calibEnd = snapAxis(calibStart, calibPos(e)); drawCalibCanvas(); });
-// A tap (no real drag) opens the zoom view instead of leaving a stray dot.
+// A tap (no drag) opens the zoom view.
 calibCanvas.addEventListener('mouseup', e => {
   if (!calibDragging) return;
   calibEnd = snapAxis(calibStart, calibPos(e));
@@ -99,7 +94,7 @@ function finalizeCalibLine() {
   drawCalibCanvas();
 }
 
-// Length of the drawn line in the reference image's own (natural) pixels.
+// Length of the drawn line in natural pixels.
 function calibLinePx() {
   if (!calibLine || !calibNat.w) return 0;
   return Math.hypot((calibLine.x1 - calibLine.x0) * calibNat.w, (calibLine.y1 - calibLine.y0) * calibNat.h);

@@ -1,8 +1,7 @@
 // Auto sliders and the single-run Analyze flow.
 
 // ===== Auto (armed) sliders =====
-// Clicking Auto just arms/locks the slider; the value is fetched from
-// /suggest_params at Analyze time (applyAutoValues). `field` is the response key.
+// Auto controls: armed sliders filled from /suggest_params at Analyze time.
 const autoControls = [
   { btn: autoFloorBtn, slider: document.getElementById('floorSlider'), valEl: document.getElementById('floorVal'), field: 'noise_floor' },
   { btn: autoThreshBtn, slider: document.getElementById('threshSlider'), valEl: document.getElementById('threshVal'), field: 'threshold' },
@@ -17,16 +16,13 @@ autoControls.forEach(({ btn, slider, valEl }) => {
   };
 });
 
-// /suggest_params reads noise percentiles assuming a mostly-BACKGROUND region, so
-// scope it to a Background-tagged region (never the signal ROI, which would feed
-// the jet into a "what does noise look like" calc). No background tagged -> whole image.
+// Picks the Background-tagged region to scope Auto suggestions to.
 function getSuggestScopeRoi() {
   const bg = multiRois.find(m => m.role === 'background');
   return bg ? { x: bg.x, y: bg.y, w: bg.w, h: bg.h } : null;
 }
 
-// Fill in every armed slider from /suggest_params. Runs once (one request covers
-// both values). Throws on failure so Analyze can surface the error and abort.
+// Fills in every armed slider from /suggest_params.
 async function applyAutoValues() {
   const armed = autoControls.filter(c => c.btn.classList.contains('active'));
   if (!armed.length) return;
@@ -65,7 +61,7 @@ document.getElementById('analyzeBtn').onclick = async () => {
   statusEl.innerHTML = '<span class="spinner"></span> Processing Images...';
   analyzeBtn.disabled = true;
 
-  // Fill in any "Auto" (armed) sliders before reading their values below.
+  // Apply armed Auto sliders first.
   try {
     await applyAutoValues();
   } catch (err) {
@@ -76,9 +72,7 @@ document.getElementById('analyzeBtn').onclick = async () => {
     return;
   }
 
-  // If Reference 2 was uploaded, run Reference vs Reference 2 (both OFF) first as
-  // a noise baseline from the same time window as Test. Optional — failure here
-  // doesn't block the real run below.
+  // Optional noise-baseline run (Reference vs Reference 2).
   let controlResult = null;
   if (ctrlRef2Input.files.length) {
     const fdCtrl = new FormData();
@@ -105,8 +99,7 @@ document.getElementById('analyzeBtn').onclick = async () => {
       const resCtrl = await fetch('/analyze', { method: 'POST', body: fdCtrl });
       if (resCtrl.ok) {
         const dataCtrl = await resCtrl.json();
-        // Keep the diff images too — coherent shape vs scattered noise is a visual
-        // judgement the numbers alone can't make.
+        // Keep the diff images too.
         controlResult = {
           runId: dataCtrl.run_id, stats: dataCtrl.stats,
           grayscale: dataCtrl.grayscale, color: dataCtrl.color,
@@ -133,8 +126,7 @@ document.getElementById('analyzeBtn').onclick = async () => {
     fd.append('roi_h', effectiveRoi.h.toFixed(6));
   }
 
-  // Send whatever is currently drawn so the server logs it under this
-  // run's run_id - the single commit point for both CSVs.
+  // Send the currently-drawn ROIs for logging.
   if (multiRois.length) {
     fd.append('rois', JSON.stringify(multiRois.map(m => ({
       name: m.name, role: m.role,
@@ -143,8 +135,7 @@ document.getElementById('analyzeBtn').onclick = async () => {
   }
   fd.append('is_control', 'OFF');
 
-  // Forward the noise-baseline stats so the server can stamp them into this run's
-  // image footer, not just the results table.
+  // Forward the noise-baseline stats to stamp into the image footer.
   if (controlResult && controlResult.stats) {
     fd.append('control_peak', controlResult.stats.peak);
     fd.append('control_mean', controlResult.stats.mean);
@@ -190,8 +181,7 @@ document.getElementById('analyzeBtn').onclick = async () => {
       thresholdedBase64: data.thresholded,
       stats: data.stats,
       alignShift: data.align_shift,  // {dx, dy} if align was on, else null
-      // Diff-region size before the footer band — ROI pixel math scales against
-      // this, not the decoded <img> height. See getDiffPixelSize().
+      // Diff-region size before the footer band.
       imageW: data.image_width,
       imageH: data.image_height,
       rois: data.rois,       // /analyze_rois-shaped result, or null
@@ -201,8 +191,7 @@ document.getElementById('analyzeBtn').onclick = async () => {
       refName: refInput.files[0].name,
       testName: testInput.files[0].name,
       roi: effectiveRoi ? { ...effectiveRoi } : null,
-      // Frozen snapshot of what was drawn, so overlays and downloads always match
-      // this run even if the user keeps editing boxes afterward.
+      // Frozen snapshot of the drawn boxes.
       quickRoiBox: roiNorm ? { ...roiNorm } : null,
       compareRoiBoxes: multiRois.map(m => ({ name: m.name, role: m.role, x: m.x, y: m.y, w: m.w, h: m.h })),
       calibPxPerMm: calibPxPerMm,
@@ -225,14 +214,13 @@ document.getElementById('analyzeBtn').onclick = async () => {
 
     if (data.raw) document.getElementById('rawImg').src = `data:image/png;base64,${data.raw}`;
     if (data.thresholded) document.getElementById('threshImg').src = `data:image/png;base64,${data.thresholded}`;
-    // New run - collapse the optional views back down until requested again.
+    // Collapse optional views on a new run.
     document.getElementById('rawBox').style.display = 'none';
     document.getElementById('threshBox').style.display = 'none';
     document.getElementById('showRawBtn').textContent = 'Show Raw';
     document.getElementById('showThreshBtn').textContent = 'Show Thresholded';
 
-    // Signal ROI crop: collapsed each run (rebuilt lazily on click), and the
-    // button shows only when there's a quick ROI or Signal region to crop to.
+    // Signal ROI crop, collapsed each run.
     document.getElementById('signalRoiBox').style.display = 'none';
     const signalRoiBtn = document.getElementById('showSignalRoiBtn');
     signalRoiBtn.textContent = 'Show Zoomed Signal ROI';
@@ -264,8 +252,7 @@ document.getElementById('analyzeBtn').onclick = async () => {
     const roiPanel = document.getElementById('roiResultPanel');
     if (data.rois) {
       fillRoiTable(data.rois, document.getElementById('roiTableBody'), document.getElementById('roiTableNote'));
-      // Snapshot the ROI canvas at Analyze time so the result panel keeps showing
-      // which region was which even after more drawing.
+      // Snapshot the ROI canvas at Analyze time.
       document.getElementById('roiOverlayImg').src = roiCanvas.toDataURL('image/png');
       roiPanel.style.display = 'flex';
     } else {

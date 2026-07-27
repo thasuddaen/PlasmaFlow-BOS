@@ -36,3 +36,6 @@ CLAUDE.md
 docs/
 *.csv
 
+# Video mode: uploaded clips + temp export renders
+videos/
+

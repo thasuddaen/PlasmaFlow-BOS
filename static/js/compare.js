@@ -1,8 +1,6 @@
 // Plasma On/Off compare: two Analyze passes on one reference, rendered side by side.
 
 // ===== Compare Analyze (Plasma On/Off) =====
-// Runs /analyze twice on one Reference (once per Test) with identical settings and
-// the same ROI/regions, so OFF and ON are directly comparable — the point of the mode.
 let currentCompareData = null;
 
 async function runCompareAnalyze() {
@@ -62,8 +60,7 @@ async function runCompareAnalyze() {
     return fd;
   }
 
-  // Optional off/off baseline (Reference vs Reference 2), same shared ROI/settings
-  // as the OFF/ON runs. Only sent if Reference 2 was uploaded.
+  // Optional off/off noise-baseline request.
   function buildCtrlFd() {
     const fd = new FormData();
     fd.append('reference', refInput.files[0]);
@@ -96,9 +93,7 @@ async function runCompareAnalyze() {
   }
 
   try {
-    // Sequential, not Promise.all: the server handles each /analyze synchronously,
-    // and this lets an OFF error short-circuit before ON is sent. (run_id is now
-    // microsecond-resolution, so the old anti-collision delay between calls is gone.)
+    // Sequential so an OFF error short-circuits before ON is sent.
     let controlResult = null;
     if (ctrlRef2Input.files.length) {
       try {
@@ -140,8 +135,7 @@ function fmtRatio(onVal, offVal) {
   return (onVal / offVal).toFixed(2) + '×';
 }
 
-// Boxes (regions + quick ROI) from the compare snapshot — the compare-mode twin
-// of currentRoiBoxes().
+// Boxes (regions + quick ROI) from the compare snapshot.
 function currentCompareRoiBoxes() {
   const d = currentCompareData;
   if (!d) return [];
@@ -153,8 +147,7 @@ function currentCompareRoiBoxes() {
   return boxes;
 }
 
-// One box-overlaid diff per run (OFF, ON), built once and reused by both the
-// on-screen Region Comparison and the ZIP so they stay identical.
+// Builds one box-overlaid diff per run (OFF, ON).
 async function buildCompareRoiOverlayDataURLs() {
   const d = currentCompareData;
   if (!d) return { off: null, on: null };
@@ -206,8 +199,7 @@ async function buildCompareRoiOverlayDataURLs() {
   return { off, on };
 }
 
-// ===== Compare mode: ROI box overlay toggle on the main Output Images =====
-// Compare-mode twin of renderRoiBoxOverlays: a DOM overlay on all four images.
+// ===== Compare mode: ROI box overlay toggle =====
 let compareRoiBoxOverlayVisible = false;
 
 function renderCompareRoiBoxOverlays() {
@@ -222,9 +214,7 @@ function renderCompareRoiBoxOverlays() {
   drawRoiBoxLayer(document.getElementById('compareOnGrayImg'), document.getElementById('compareOnGrayRoiLayer'), boxes, diffOn);
 }
 
-// Called after every fresh Compare Analyze: shows/hides the toggle button
-// depending on whether there's anything to overlay, resets to hidden so each
-// new comparison starts from the same full-image view.
+// Shows/hides the ROI box overlay toggle after a Compare Analyze.
 function refreshCompareRoiBoxUI() {
   const boxes = currentCompareRoiBoxes();
   const btn = document.getElementById('toggleCompareRoiBoxBtn');
@@ -254,8 +244,6 @@ document.getElementById('showCompareRawBtn').onclick = () => toggleImageBox('com
 document.getElementById('showCompareThreshBtn').onclick = () => toggleImageBox('compareThreshBox', 'showCompareThreshBtn', 'Show Thresholded', 'Hide Thresholded');
 
 // ===== Compare mode: Show Zoomed Signal ROI =====
-// Same union-of-signal-regions convention as Single mode's getSignalCropBox(),
-// read from the snapshot frozen on currentCompareData at render time.
 function getCompareSignalCropBox() {
   const d = currentCompareData;
   if (!d) return null;
@@ -269,8 +257,7 @@ function getCompareSignalCropBox() {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
-// Crops directly from the full-resolution color diff (no downscale), one per
-// run, both cropped to the same shared box so they're directly comparable.
+// Crops the full-res color diff to the signal box, one per run.
 async function buildCompareSignalCropDataURLs() {
   const d = currentCompareData;
   const box = getCompareSignalCropBox();
@@ -303,7 +290,7 @@ async function buildCompareSignalCropDataURLs() {
   return { off, on };
 }
 
-let compareSignalRoiCropRunId = null; // cache key so re-toggling doesn't rebuild every click
+let compareSignalRoiCropRunId = null; // cache key
 
 document.getElementById('showCompareSignalRoiBtn').onclick = async () => {
   const box = document.getElementById('compareSignalRoiBox');
@@ -335,8 +322,7 @@ document.getElementById('showCompareSignalRoiBtn').onclick = async () => {
 async function renderCompareResults(dataOff, dataOn, effectiveRoi, controlResult) {
   currentCompareData = {
     off: dataOff, on: dataOn, roi: effectiveRoi, control: controlResult,
-    // Frozen snapshot of what was drawn, so overlays match this run even if boxes
-    // are edited afterward.
+    // Frozen snapshot of the drawn boxes.
     quickRoiBox: roiNorm ? { ...roiNorm } : null,
     compareRoiBoxes: multiRois.map(m => ({ name: m.name, role: m.role, x: m.x, y: m.y, w: m.w, h: m.h })),
     calibPxPerMm: calibPxPerMm,
@@ -354,7 +340,7 @@ async function renderCompareResults(dataOff, dataOn, effectiveRoi, controlResult
   if (dataOn.raw) document.getElementById('compareOnRawImg').src = `data:image/png;base64,${dataOn.raw}`;
   if (dataOff.thresholded) document.getElementById('compareOffThreshImg').src = `data:image/png;base64,${dataOff.thresholded}`;
   if (dataOn.thresholded) document.getElementById('compareOnThreshImg').src = `data:image/png;base64,${dataOn.thresholded}`;
-  // New comparison -- collapse the optional views back down until requested again.
+  // Collapse optional views on a new comparison.
   document.getElementById('compareRawBox').style.display = 'none';
   document.getElementById('compareThreshBox').style.display = 'none';
   document.getElementById('showCompareRawBtn').textContent = 'Show Raw';
@@ -381,7 +367,7 @@ async function renderCompareResults(dataOff, dataOn, effectiveRoi, controlResult
   const roiOn = dataOn.rois && dataOn.rois.rois;
 
   if (roiOff && roiOn && roiOff.length) {
-    // Built once and reused by the ZIP; fall back to the live canvas if a build fails.
+    // Reused by the ZIP.
     const overlays = await buildCompareRoiOverlayDataURLs();
     currentCompareData.roiOverlayOffDataUrl = overlays.off;
     currentCompareData.roiOverlayOnDataUrl = overlays.on;
@@ -424,7 +410,7 @@ document.getElementById('compareBackBtn').onclick = () => {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 };
 
-// Side-by-side composite (OFF | ON diffs + the comparison table) as one shareable PNG.
+// Builds a side-by-side OFF/ON composite PNG with the comparison table.
 async function buildCompareSummaryDataURL() {
   const d = currentCompareData;
   if (!d) return null;
@@ -474,8 +460,7 @@ async function buildCompareSummaryDataURL() {
   ctx.drawImage(imgOff, 0, 0, diffOff.w, diffOff.h, 0, labelH, colW, colHOff);
   ctx.drawImage(imgOn, 0, 0, diffOn.w, diffOn.h, colW + gap, labelH, colW, colHOn);
 
-  // Draw the region/ROI boxes on both diffs — this composite is downloadable, so
-  // it should show what was measured.
+  // Draw the region/ROI boxes on both diffs.
   const summaryBoxes = currentCompareRoiBoxes();
   const drawSummaryBoxes = (offsetX, w, h) => {
     summaryBoxes.forEach(b => {

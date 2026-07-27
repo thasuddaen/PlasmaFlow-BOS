@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#16181a" />
+  <title>PlasmaFlow-BOS &middot; Video Mode</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e6e7e9' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 15c3 0 3-7 6-7s3 9 6 9 3-7 6-7'/%3E%3C/svg%3E" />
+  <meta name="description" content="Video mode: diff any frame of an uploaded clip against a chosen flow-off reference frame." />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="/static/css/style.css?v=9" />
+  <link rel="stylesheet" href="/static/css/video.css?v=7" />
+</head>
+<body>
+
+  <div class="app-header">
+    <div class="brand">
+      <div>
+        <h1>PlasmaFlow<span class="brand-accent">BOS</span></h1>
+        <div class="sub">Video Mode: pick a reference frame, scrub the rest as a live diff</div>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="cg-trigger" id="captureGuideOpen" aria-haspopup="dialog">
+        <span class="cg-i" aria-hidden="true">?</span>
+        <span>Guide</span>
+      </button>
+      <a class="btn-secondary home-link" href="/">&larr; Home</a>
+    </div>
+  </div>
+
+  <div class="container">
+
+    <!-- Card 1: Video Input -->
+    <div class="card">
+      <div class="card-header">
+        <div class="card-num">1</div>
+        <div class="card-head-text">
+          <h2 class="card-title">Video Input</h2>
+          <div class="card-desc" id="videoInputDesc">Upload one clip. Everything below reads frames from it, so you don't need a separate reference photo.</div>
+        </div>
+      </div>
+
+      <div class="drop-zone" id="videoZone">
+        <label>Video</label>
+        <div class="preview-box video-preview-box" id="videoPreviewBox"><span class="placeholder">Click or drag a video file (mp4, mov, avi&hellip;)</span></div>
+        <div class="file-name" id="videoFileName">No file chosen</div>
+        <input type="file" id="videoInput" accept="video/*" />
+      </div>
+      <div class="video-meta" id="videoMeta" style="display:none;"></div>
+      <div id="videoUploadStatus" class="input-desc"></div>
+    </div>
+
+    <div id="videoWorkArea" style="display:none;">
+
+      <!-- Card 2: Reference Frame -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-num">2</div>
+          <div class="card-head-text">
+            <h2 class="card-title">Reference Frame</h2>
+            <div class="card-desc">Scrub to the frame where flow is OFF and the camera is fully still. <strong>If you did not use a remote, avoid the first 0 to 3 seconds, they may shake.</strong></div>
+          </div>
+        </div>
+        <div class="frame-stage">
+          <img id="refFrameImg" alt="Reference frame preview" />
+        </div>
+        <div class="scrub-row">
+          <input type="range" id="refScrubber" min="0" max="0" step="1" value="0" />
+          <div class="scrub-readout" id="refScrubReadout">Frame 0 &middot; 0:00.00</div>
+        </div>
+      </div>
+
+      <!-- Card 3: Browse & Live Diff -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-num">3</div>
+          <div class="card-head-text">
+            <h2 class="card-title">Browse &amp; Diff</h2>
+            <div class="card-desc">Scrub, or press Play, to watch the diff update frame by frame. This is the airflow.</div>
+          </div>
+        </div>
+        <div class="scrub-row">
+          <button type="button" class="btn-secondary" id="playBtn">&#9654; Play</button>
+          <input type="range" id="testScrubber" min="0" max="0" step="1" value="0" />
+          <div class="scrub-readout" id="testScrubReadout">Frame 0 &middot; 0:00.00</div>
+        </div>
+
+        <div id="diffStatus" class="input-desc" style="margin-top:0.6rem;"></div>
+
+        <div class="diff-grid" id="diffGrid" style="display:none;">
+          <div class="diff-col">
+            <div class="image-title-row"><span>Grayscale</span></div>
+            <img id="grayDiffImg" alt="Grayscale diff" />
+          </div>
+          <div class="diff-col">
+            <div class="image-title-row"><span>Color (<span id="colorCmapName">JET</span>)</span></div>
+            <img id="colorDiffImg" alt="Color diff" />
+          </div>
+        </div>
+
+        <div class="stat-row" id="statRow" style="display:none;">
+          <div class="stat-badge"><div class="stat-val" id="statPeak">-</div><div class="stat-label">Peak</div></div>
+          <div class="stat-badge"><div class="stat-val" id="statMean">-</div><div class="stat-label">Mean</div></div>
+          <div class="stat-badge"><div class="stat-val" id="statCoverage">-</div><div class="stat-label">Coverage</div></div>
+        </div>
+
+        <div class="raw-thresh-toggles" id="rawThreshToggles" style="display:none;">
+          <button type="button" class="btn-secondary" id="showRawBtn">Show Raw</button>
+          <button type="button" class="btn-secondary" id="showThreshBtn">Show Thresholded</button>
+        </div>
+        <div class="diff-grid" id="rawBox" style="display:none;">
+          <div class="diff-col"><div class="image-title-row"><span>Raw (no align/denoise/floor/gain)</span></div><img id="rawDiffImg" alt="Raw diff" /></div>
+        </div>
+        <div class="diff-grid" id="threshBox" style="display:none;">
+          <div class="diff-col"><div class="image-title-row"><span>Thresholded</span></div><img id="threshDiffImg" alt="Thresholded diff" /></div>
+        </div>
+      </div>
+
+      <!-- Card 4: Settings -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-num">4</div>
+          <div class="card-head-text">
+            <h2 class="card-title">Settings</h2>
+            <div class="card-desc">Display settings only change how it looks. They don't affect peak, mean, or coverage.</div>
+          </div>
+        </div>
+
+        <!-- Display: visual output only -->
+        <div class="settings-section">
+          <div class="settings-subhead">Display <span class="tag">(looks only, saved numbers don't change)</span></div>
+          <div class="grid-4">
+            <div class="form-group">
+              <label for="colormapSel">Colormap</label>
+              <select id="colormapSel" class="form-control">
+                <option value="JET">JET</option>
+                <option value="TURBO">TURBO</option>
+                <option value="VIRIDIS">VIRIDIS</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <div class="slider-header"><label>Gain</label><span id="gainVal" class="slider-val">1.0&times;</span></div>
+              <input type="range" id="gainSlider" min="1" max="8" step="0.5" value="1" />
+              <div class="input-desc">Brightens the image so faint flow is easier to see. Looks only.</div>
+            </div>
+            <div class="form-group">
+              <div class="slider-header"><label>Noise floor</label><input type="number" id="floorVal" class="slider-val slider-val-input" min="0" max="60" step="1" value="0" /></div>
+              <input type="range" id="floorSlider" min="0" max="60" step="1" value="0" />
+              <button id="autoFloorBtn" class="btn-secondary btn-auto" type="button">Auto</button>
+              <div class="input-desc">Hides faint background noise below this level. Auto picks a value for you.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Measurement: affects saved Coverage % -->
+        <div class="settings-section">
+          <div class="settings-subhead">Measurement <span class="tag">(changes the saved numbers)</span></div>
+          <div class="grid-2">
+            <div class="form-group">
+              <div class="slider-header"><label>Coverage Threshold</label><input type="number" id="threshVal" class="slider-val slider-val-input" min="1" max="80" step="1" value="1" /></div>
+              <input type="range" id="threshSlider" min="1" max="80" step="1" value="1" />
+              <button id="autoThreshBtn" class="btn-secondary btn-auto" type="button">Auto</button>
+              <div class="input-desc">A pixel counts as flow only above this value. Higher means stricter, and it changes the Coverage % number.</div>
+            </div>
+            <div class="form-group">
+              <label for="alignToggle">Align Frames</label>
+              <label class="toggle-row">
+                <input type="checkbox" id="alignToggle" checked />
+                <span class="toggle-track"></span>
+                <span id="alignState" class="slider-val">On</span>
+              </label>
+              <div class="input-desc">Corrects for tiny camera shifts between the reference and browsed frame, measured from the four corners only, before computing the difference.</div>
+            </div>
+            <div class="form-group">
+              <label for="denoiseToggle">Denoise</label>
+              <label class="toggle-row">
+                <input type="checkbox" id="denoiseToggle" checked />
+                <span class="toggle-track"></span>
+                <span id="denoiseState" class="slider-val">On</span>
+              </label>
+              <div class="input-desc">Light blur on the diff before measuring, to cut per-pixel sensor noise across the clip. Unlike Noise floor, which only changes the display, this changes the saved numbers.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <div class="settings-subhead">ROI <span class="tag">(scopes the numbers)</span></div>
+          <div class="card-desc" style="margin-bottom:0.6rem;">Drag a box on the reference frame below. Stats (peak/mean/coverage) are computed inside it; the diff images stay full frame.</div>
+          <div class="frame-stage" id="roiStage">
+            <img id="roiRefImg" alt="Reference frame for ROI" />
+            <canvas id="roiCanvas"></canvas>
+          </div>
+          <div class="roi-info-row">
+            <span id="roiInfo" class="roi-info">No box drawn. The whole frame is used.</span>
+            <button type="button" class="btn-secondary" id="clearRoiBtn" style="display:none;">Clear ROI</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Card 5: Experimental Parameters -->
+      <div class="card collapsible collapsed">
+        <div class="card-header">
+          <div class="card-num">5</div>
+          <div class="card-head-text">
+            <h2 class="card-title">Experimental Parameters</h2>
+            <div class="card-desc">Saved into video_runs.csv with each export.</div>
+          </div>
+          <button type="button" class="card-collapse" data-collapse aria-label="Expand or collapse this section">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+        </div>
+        <div class="grid-4" style="margin-bottom: 1.1rem;">
+          <div class="form-group"><label>Gas Type</label><input type="text" id="gasType" class="form-control" placeholder="Ar, He, None" /></div>
+          <div class="form-group"><label>Flow Rate (L/min)</label><input type="number" id="flowRate" class="form-control" step="0.1" value="0.0" /></div>
+          <div class="form-group"><label>Plasma Status</label><select id="plasmaStatus" class="form-control"><option value="OFF">OFF</option><option value="ON">ON</option></select></div>
+          <div class="form-group"><label>Plasma Condition</label><input type="text" id="plasmaCond" class="form-control" /></div>
+        </div>
+      </div>
+
+      <!-- Card 6: Camera & Layout Settings -->
+      <div class="card collapsible collapsed">
+        <div class="card-header">
+          <div class="card-num">6</div>
+          <div class="card-head-text">
+            <h2 class="card-title">Camera &amp; Layout Settings</h2>
+            <div class="card-desc">Camera settings and distances, saved with the export.</div>
+          </div>
+          <button type="button" class="card-collapse" data-collapse aria-label="Expand or collapse this section">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+        </div>
+        <div class="grid-4" style="margin-bottom: 1.1rem;">
+          <div class="form-group"><label>Camera Type</label><input type="text" id="camType" class="form-control" /></div>
+          <div class="form-group"><label>Focus Setting</label><input type="text" id="focusSetting" class="form-control" value="Manual Focus" /></div>
+          <div class="form-group"><label>ISO</label><input type="text" id="iso" class="form-control" /></div>
+          <div class="form-group"><label>Shutter Speed</label><input type="text" id="shutter" class="form-control" /></div>
+        </div>
+        <div class="grid-4" style="margin-bottom: 1.1rem;">
+          <div class="form-group"><label>Aperture</label><input type="text" id="aperture" class="form-control" /></div>
+          <div class="form-group"><label>Nozzle-BG Dist (cm)</label><input type="number" id="nozDist" class="form-control" /></div>
+          <div class="form-group"><label>Lighting Condition</label><input type="text" id="lighting" class="form-control" /></div>
+        </div>
+        <div class="form-group"><label>Notes / Vibration Issues</label><input type="text" id="notes" class="form-control" /></div>
+      </div>
+
+      <!-- Card 7: Export -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-num">7</div>
+          <div class="card-head-text">
+            <h2 class="card-title">Export Diff Video</h2>
+            <div class="card-desc">Renders the whole clip through the same pipeline as the live preview above (auto-thinned if it's long) and bundles the result into a ZIP with a per-frame stats CSV.</div>
+          </div>
+        </div>
+
+        <div class="export-formats">
+          <span class="export-formats-label">Include:</span>
+          <label class="check-row"><input type="checkbox" id="exportColor" checked /><span>Color diff video</span></label>
+          <label class="check-row"><input type="checkbox" id="exportGray" checked /><span>Grayscale diff video</span></label>
+        </div>
+
+        <div class="input-desc" id="exportEstimate" style="margin-top:0.6rem;"></div>
+
+        <div class="export-progress" id="exportProgress" style="display:none;">
+          <div class="export-progress-bar"><span id="exportProgressFill"></span></div>
+          <div class="export-progress-text" id="exportProgressText">0%</div>
+        </div>
+
+        <div class="action-bar" style="position:static; background:none; padding-top:0.9rem;">
+          <button type="button" id="exportBtn" class="btn-export">Export Diff Video (ZIP)</button>
+          <button type="button" id="exportCancelBtn" class="btn-secondary btn-cancel" style="display:none;">Cancel render</button>
+          <div id="exportStatus" class="input-desc" style="text-align:center;"></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="app-footer">
+    <span class="ft-name">PlasmaFlow-BOS</span>
+    <span class="ft-sep">&middot;</span>
+    <span>Video Mode</span>
+  </div>
+
+  <!-- User Guide popup -->
+  <div id="captureGuideModal" class="cg-modal" role="dialog" aria-modal="true" aria-labelledby="captureGuideTitle">
+    <div class="cg-dialog">
+      <div class="cg-dialog-head">
+        <span class="cg-i" aria-hidden="true">?</span>
+        <div>
+          <h2 id="captureGuideTitle">User Guide <span class="cg-mode-badge">Video Mode</span></h2>
+          <div class="sub">How to shoot, and how each feature works</div>
+        </div>
+        <button type="button" class="cg-dialog-close" id="captureGuideClose" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="cg-main">
+      <nav class="cg-side" id="cgTabNav" aria-label="Guide sections">
+        <div class="cg-side-label">Guide</div>
+        <button type="button" class="cg-tab active" data-tab="start">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+          Start
+        </button>
+        <button type="button" class="cg-tab" data-tab="capture">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3.5"/></svg>
+          Capture
+        </button>
+        <button type="button" class="cg-tab" data-tab="features">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+          Features
+        </button>
+        <button type="button" class="cg-tab" data-tab="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+          Settings
+        </button>
+        <button type="button" class="cg-tab" data-tab="results">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="20" x2="6" y2="15"/><line x1="12" y1="20" x2="12" y2="9"/><line x1="18" y1="20" x2="18" y2="5"/></svg>
+          Results
+        </button>
+      </nav>
+
+      <div class="cg-body">
+        <!-- START -->
+        <div class="cg-tab-panel" data-panel="start">
+          <div class="cg-group">
+            <p class="cg-lead">This tool shows gas flow you cannot normally see, straight from a video. Pick one frame where the flow is off, and it diffs every other frame against it, so you can scrub through the clip and watch the flow appear.</p>
+          </div>
+          <div class="cg-group">
+            <h3>Five steps</h3>
+            <ol>
+              <li>Upload one video clip.</li>
+              <li>Scrub to a frame where the flow is off and set it as the <strong>Reference Frame</strong>.</li>
+              <li>Scrub, or press <strong>Play</strong>, to browse the rest of the clip as a live diff.</li>
+              <li>Adjust <strong>Settings</strong> and <strong>ROI</strong> if you need to.</li>
+              <li>Press <strong>Export</strong> to save a diff video and stats CSV.</li>
+            </ol>
+          </div>
+          <div class="cg-group">
+            <h3>First thing to do</h3>
+            <ul>
+              <li>Scrub to a few other flow-off frames near your reference and check the diff stays close to zero. That tells you how steady your camera and lighting are.</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- CAPTURE -->
+        <div class="cg-tab-panel" data-panel="capture" style="display:none;">
+          <div class="cg-group">
+            <h3>Camera</h3>
+            <ul>
+              <li>Lock focus, ISO, exposure, and white balance to manual before you start recording. Auto modes drift mid-clip and fake a signal.</li>
+              <li>Mount the camera on a tripod and do not touch it while recording.</li>
+              <li>Record one uninterrupted clip. Your reference frame and every flow-on frame should come from the same take.</li>
+            </ul>
+          </div>
+          <div class="cg-group">
+            <h3>Background and light</h3>
+            <ul>
+              <li>Fill the frame with the speckle pattern. Keep it flat and wrinkle free.</li>
+              <li>Light it evenly and bright. Avoid glare straight into the lens.</li>
+            </ul>
+          </div>
+          <div class="cg-group">
+            <h3>Steady frame</h3>
+            <ul>
+              <li><strong>If you did not use a remote, avoid the first 0 to 3 seconds of the clip, they may shake.</strong> Pick your Reference Frame after that.</li>
+              <li>If the camera moves at all during the clip, turn on Align in Settings.</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- FEATURES -->
+        <div class="cg-tab-panel" data-panel="features" style="display:none;">
+          <div class="cg-group">
+            <h3>Reference Frame</h3>
+            <ul>
+              <li>Scrub the top slider to the frame where flow is off. Every diff on the page compares this frame to whichever one you are browsing below.</li>
+            </ul>
+          </div>
+          <div class="cg-group">
+            <h3>Browse and Diff</h3>
+            <ul>
+              <li>Scrub the second slider, or press Play, to move through the clip. The diff updates live as you go.</li>
+              <li>Play runs at a fixed speed. Use the slider directly to stop and inspect one frame closely.</li>
+            </ul>
+          </div>
+          <div class="cg-group">
+            <h3>ROI</h3>
+            <ul>
+              <li>Drag a box on the reference frame. Peak, mean, and coverage then come from inside the box only.</li>
+              <li>Skip it to use the whole frame.</li>
+            </ul>
+          </div>
+          <div class="cg-group">
+            <h3>Export</h3>
+            <ul>
+              <li>Renders the whole clip through the same settings as the live preview, and bundles it into a ZIP.</li>
+              <li>Pick color, grayscale, or both diff videos with the checkboxes.</li>
+              <li>A progress bar tracks the render live. You can cancel it partway through.</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- SETTINGS -->
+        <div class="cg-tab-panel" data-panel="settings" style="display:none;">
+          <div class="cg-group">
+            <p class="cg-lead">Display settings change how the image looks only. Measurement settings change the numbers saved to the CSV.</p>
+          </div>
+          <div class="cg-group">
+            <h3>Display only</h3>
+            <ul>
+              <li><strong>Colormap</strong>: color scheme for the pseudo-color image.</li>
+              <li><strong>Gain</strong>: brightens faint flow so it is easier to see.</li>
+              <li><strong>Noise floor</strong>: hides faint background noise below this level. Auto picks a value for you.</li>
+            </ul>
+          </div>
+          <div class="cg-group">
+            <h3>Changes the numbers</h3>
+            <ul>
+              <li><strong>Coverage threshold</strong>: a pixel counts as flow only above this value. Higher means stricter.</li>
+              <li><strong>Align</strong>: corrects tiny camera shifts between the reference and browsed frame before diffing.</li>
+              <li><strong>Denoise</strong>: a light blur on the diff to cut per-pixel sensor noise before measuring.</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- RESULTS -->
+        <div class="cg-tab-panel" data-panel="results" style="display:none;">
+          <div class="cg-group">
+            <h3>Reading the numbers</h3>
+            <ul>
+              <li><strong>Peak</strong> and <strong>Mean</strong> are brightness shifts from 0 to 255, not physical units. Use them to compare runs on the same setup.</li>
+              <li><strong>Coverage</strong> is the share of pixels above the threshold.</li>
+              <li>A weak or missing signal is a normal, real result. Do not force it.</li>
+            </ul>
+          </div>
+          <div class="cg-group">
+            <h3>Extra views</h3>
+            <ul>
+              <li><strong>Show Raw</strong> is the untouched diff, no align or denoise.</li>
+              <li><strong>Show Thresholded</strong> is the black and white coverage mask.</li>
+            </ul>
+          </div>
+          <div class="cg-group">
+            <h3>Export</h3>
+            <ul>
+              <li>The ZIP holds a color diff video, a grayscale diff video, or both, plus a stats CSV with one row per exported frame.</li>
+              <li>Experimental Parameters and Camera settings you fill in are logged to video_runs.csv on the server, one row per export.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/js/video.js?v=7"></script>
+</body>
+</html>

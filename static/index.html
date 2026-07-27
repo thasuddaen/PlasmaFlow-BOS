@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#090b0d" />
+  <meta name="theme-color" content="#16181a" />
   <title>PlasmaFlow-BOS</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e6e7e9' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='16' rx='2.5'/%3E%3Cpath d='M3 13c3 0 3-5 6-5s3 8 6 8 3-5 6-5'/%3E%3C/svg%3E" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e6e7e9' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 15c3 0 3-7 6-7s3 9 6 9 3-7 6-7'/%3E%3C/svg%3E" />
   <meta name="description" content="Background-oriented schlieren tool for visualizing gas jet and plasma actuator flow." />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -13,7 +13,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 
-  <link rel="stylesheet" href="/static/css/style.css" />
+  <link rel="stylesheet" href="/static/css/style.css?v=9" />
 </head>
 <body>
 
@@ -30,21 +30,21 @@
   <div id="uploadView">
     <div class="app-header">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true"></div>
         <div>
           <h1>PlasmaFlow<span class="brand-accent">BOS</span></h1>
           <div class="sub">BOS diff imaging & flow analysis for gas jets and plasma actuators</div>
         </div>
       </div>
       <div class="header-actions">
-        <button type="button" class="cg-trigger" id="captureGuideOpen" aria-haspopup="dialog">
-          <span class="cg-i" aria-hidden="true">?</span>
-          <span>Guide</span>
-        </button>
         <div class="mode-toggle" id="modeToggle">
           <button type="button" class="mode-btn active" data-mode="single">Single Analysis</button>
           <button type="button" class="mode-btn" data-mode="compare">Plasma On/Off Compare</button>
         </div>
+        <button type="button" class="cg-trigger" id="captureGuideOpen" aria-haspopup="dialog">
+          <span class="cg-i" aria-hidden="true">?</span>
+          <span>Guide</span>
+        </button>
+        <a class="btn-secondary home-link" href="/">&larr; Home</a>
       </div>
     </div>
 
@@ -84,7 +84,7 @@
         </div>
         <div class="form-group" style="margin-top: 1.3rem;">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;">
-            <label style="margin: 0;">Noise Baseline <span class="opt">(Optional)</span></label>
+            <label style="margin: 0;">Noise Baseline</label>
             <button type="button" id="toggleCtrlBtn" class="btn-secondary">Show</button>
           </div>
           <div class="input-desc">One more photo, flow OFF, taken right after Test so Test is bracketed between two off shots. Analyze diffs Reference against this to get a noise baseline from the same time window as your real shot.</div>
@@ -104,7 +104,7 @@
         <div class="card-header">
           <div class="card-num">2</div>
           <div class="card-head-text">
-            <h2 class="card-title">Settings <span class="opt">Optional</span></h2>
+            <h2 class="card-title">Settings</h2>
             <div class="card-desc">Display settings only change how the image looks. Measurement settings change the numbers saved to CSV.</div>
           </div>
         </div>
@@ -130,7 +130,7 @@
               <div class="slider-header"><label>Noise floor</label><input type="number" id="floorVal" class="slider-val slider-val-input" min="0" max="60" step="1" value="0" /></div>
               <input type="range" id="floorSlider" min="0" max="60" step="1" value="0" />
               <button id="autoFloorBtn" class="btn-secondary btn-auto">Auto</button>
-              <div class="input-desc">Hides pixels below this level so weak background noise goes black. Auto locks the slider and picks a value just above the noise when you press Analyze, scoped to a Background-tagged Compare Region if you've added one (otherwise the whole image); click Auto again to set it yourself.</div>
+              <div class="input-desc">Hides faint background noise below this level. Auto picks a value for you when you press Analyze.</div>
             </div>
           </div>
         </div>
@@ -143,7 +143,7 @@
               <div class="slider-header"><label>Coverage Threshold</label><input type="number" id="threshVal" class="slider-val slider-val-input" min="1" max="80" step="1" value="1" /></div>
               <input type="range" id="threshSlider" min="1" max="80" step="1" value="1" />
               <button id="autoThreshBtn" class="btn-secondary btn-auto">Auto</button>
-              <div class="input-desc">Counts as "flow" if diff &gt; threshold (strict). Higher = stricter. Affects Coverage % and the region table. Auto suggests a value scoped to a Background-tagged Compare Region if you've added one (otherwise the whole image) -- never the signal box, since that would compute "noise" from the jet itself.</div>
+              <div class="input-desc">A pixel counts as flow only above this value. Higher means stricter, and it changes the Coverage % number.</div>
             </div>
             <div class="form-group">
               <label for="alignToggle">Align Images</label>
@@ -172,7 +172,7 @@
         <div class="card-header">
           <div class="card-num">3</div>
           <div class="card-head-text">
-            <h2 class="card-title">ROI Selection <span class="opt">Optional</span></h2>
+            <h2 class="card-title">ROI Selection</h2>
             <div class="card-desc">Drag a box on the preview below (the difference image, brightened so the jet is visible). Peak / mean / coverage then come from inside that box only. Skip it to use the whole image.</div>
           </div>
           <button id="clearRoiBtn" class="btn-secondary" style="display:none;">✕ Clear ROI</button>
@@ -197,7 +197,7 @@
         <div id="roiBgStatus" class="line-hint"></div>
         <div id="roiInfo" class="roi-info">No box drawn. The whole image is used.</div>
 
-        <!-- Compare regions: multiple boxes analyzed together for per-region stats + SNR -->
+        <!-- Compare regions -->
         <div class="mroi-section">
           <div class="mroi-head">
             <div class="settings-subhead">Compare Regions (Signal vs Background) <span class="tag">(get a signal-to-noise table)</span></div>
@@ -217,7 +217,7 @@
         <div class="card-header">
           <div class="card-num">4</div>
           <div class="card-head-text">
-            <h2 class="card-title">Scale <span class="opt">Optional</span></h2>
+            <h2 class="card-title">Scale</h2>
             <div class="card-desc">Set a real-world scale so sizes read in mm. Put a ruler or a known mark in the reference photo, drag a line along a known length, then type that length.</div>
           </div>
           <button id="clearCalibBtn" class="btn-secondary" style="display:none;">✕ Clear scale</button>
@@ -246,7 +246,7 @@
         <div class="card-header">
           <div class="card-num">5</div>
           <div class="card-head-text">
-            <h2 class="card-title">Experimental Parameters <span class="opt">Optional</span></h2>
+            <h2 class="card-title">Experimental Parameters</h2>
             <div class="card-desc">Saved into the CSV log with each run.</div>
           </div>
           <button type="button" class="card-collapse" data-collapse aria-label="Expand or collapse this section">
@@ -266,7 +266,7 @@
         <div class="card-header">
           <div class="card-num">6</div>
           <div class="card-head-text">
-            <h2 class="card-title">Camera &amp; Layout Settings <span class="opt">Optional</span></h2>
+            <h2 class="card-title">Camera &amp; Layout Settings</h2>
             <div class="card-desc">Camera settings and distances, saved with the run.</div>
           </div>
           <button type="button" class="card-collapse" data-collapse aria-label="Expand or collapse this section">
@@ -295,10 +295,8 @@
 
       <footer class="app-footer">
         <span class="ft-name">PlasmaFlow-BOS</span>
-        <span class="ft-sep">/</span>
-        <span>Background-oriented schlieren</span>
-        <span class="ft-sep">/</span>
-        <span>Runs locally, your images stay on your computer</span>
+        <span class="ft-sep">&middot;</span>
+        <span>Ref / Test Mode</span>
       </footer>
     </div>
   </div>
@@ -659,7 +657,7 @@
       <div class="cg-dialog-head">
         <span class="cg-i" aria-hidden="true">?</span>
         <div>
-          <h2 id="captureGuideTitle">User Guide</h2>
+          <h2 id="captureGuideTitle">User Guide <span class="cg-mode-badge">Ref / Test Mode</span></h2>
           <div class="sub">How to shoot, and how each feature works</div>
         </div>
         <button type="button" class="cg-dialog-close" id="captureGuideClose" aria-label="Close">&times;</button>
@@ -755,7 +753,7 @@
             <h3>Modes</h3>
             <ul>
               <li><strong>Single Analysis</strong>: one Reference against one Test. Use this for a quick check, a one-off shot, or once you already know the actuator works and just want today's numbers.</li>
-              <li><strong>Plasma On/Off Compare</strong>: one Reference against two Tests (plasma off and on), same ROI and settings, shown side by side with OFF vs ON vs ratio for every metric. Use this when you need to prove the shift is from the plasma itself, not from camera drift, background noise, or heat off the nozzle — the OFF column is your control.</li>
+              <li><strong>Plasma On/Off Compare</strong>: one Reference against two Tests (plasma off and on), same ROI and settings, shown side by side with OFF vs ON vs ratio for every metric. Use this to prove the shift comes from the plasma itself, not camera drift, background noise, or heat off the nozzle. The OFF column is your control.</li>
               <li>Not sure which to pick: if the question is "does the actuator do anything," use Compare. If that's already answered and you're just logging a run, Single is faster.</li>
             </ul>
           </div>
@@ -814,7 +812,7 @@
           <div class="cg-group">
             <h3>Auto buttons</h3>
             <ul>
-              <li>Auto locks a slider and fills a sensible value when you press Analyze. It reads noise from a Background-tagged Compare Region if you've added one, otherwise the whole image -- add a Background region for a tighter, more accurate suggestion. Click Auto again to set it yourself.</li>
+              <li>Auto locks a slider and fills a sensible value when you press Analyze. It reads noise from a Background-tagged Compare Region if you've added one, otherwise the whole image. Add a Background region for a tighter suggestion. Click Auto again to set it yourself.</li>
             </ul>
           </div>
         </div>
@@ -851,17 +849,17 @@
     </div>
   </div>
 
-  <script src="/static/js/core.js"></script>
-  <script src="/static/js/canvas-zoom.js"></script>
-  <script src="/static/js/roi.js"></script>
-  <script src="/static/js/scale.js"></script>
-  <script src="/static/js/upload.js"></script>
-  <script src="/static/js/regions.js"></script>
-  <script src="/static/js/measure.js"></script>
-  <script src="/static/js/signal-roi.js"></script>
-  <script src="/static/js/persist.js"></script>
-  <script src="/static/js/analyze.js"></script>
-  <script src="/static/js/compare.js"></script>
-  <script src="/static/js/export.js"></script>
+  <script src="/static/js/core.js?v=6"></script>
+  <script src="/static/js/canvas-zoom.js?v=6"></script>
+  <script src="/static/js/roi.js?v=6"></script>
+  <script src="/static/js/scale.js?v=6"></script>
+  <script src="/static/js/upload.js?v=6"></script>
+  <script src="/static/js/regions.js?v=6"></script>
+  <script src="/static/js/measure.js?v=6"></script>
+  <script src="/static/js/signal-roi.js?v=6"></script>
+  <script src="/static/js/persist.js?v=6"></script>
+  <script src="/static/js/analyze.js?v=6"></script>
+  <script src="/static/js/compare.js?v=6"></script>
+  <script src="/static/js/export.js?v=6"></script>
 </body>
 </html>

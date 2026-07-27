@@ -1,24 +1,24 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
-  --bg: #090b0d;
-  --bg-grid: #0d0e0f;
-  --card: #141517;
-  --card-2: #1c1d20;
-  --inset: #0b0c0d;
-  --border: #26282b;
-  --border-hover: #3b3e43;
-  --text: #e6e7e9;
-  --muted: #969a9f;
-  --faint: #61646a;
+  --bg: #16181a;
+  --bg-grid: #1c1e20;
+  --card: #1f2123;
+  --card-2: #272a2d;
+  --inset: #161719;
+  --border: #33363b;
+  --border-hover: #474c52;
+  --text: #ececee;
+  --muted: #a4a9b0;
+  --faint: #6f747b;
   --accent: #d2d6da;
   --accent-2: #d2d6da;
   --accent-dim: rgba(255, 255, 255, 0.05);
   --accent-line: rgba(255, 255, 255, 0.16);
   --danger: #e0707a;
-  --radius-lg: 14px;
-  --radius-md: 10px;
-  --radius-sm: 7px;
+  --radius-lg: 12px;
+  --radius-md: 9px;
+  --radius-sm: 6px;
   --mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   --sans: 'IBM Plex Sans', system-ui, sans-serif;
 }
@@ -34,7 +34,7 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* Keyboard focus ring (mouse clicks stay clean, keyboard users get a clear ring). */
+/* Keyboard focus ring */
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 3px; }
 a:focus-visible, button:focus-visible, input:focus-visible,
@@ -50,19 +50,13 @@ select:focus-visible, canvas:focus-visible { outline: 2px solid #7cc4ff; outline
 
 /* ===== App header ===== */
 .app-header {
-  max-width: 1080px; margin: 0 auto; padding: 2.6rem 1.25rem 1.6rem;
+  max-width: 1080px; margin: 0 auto; padding: 2.6rem 1.25rem 1.3rem;
   display: flex; align-items: flex-end; justify-content: space-between; gap: 1.5rem; flex-wrap: wrap;
 }
-.brand { display: flex; align-items: center; gap: 0.95rem; }
-.brand-mark {
-  width: 42px; height: 42px; flex: none; border-radius: 9px;
-  background: var(--card-2);
-  border: 1px solid var(--border);
-  display: grid; place-items: center;
-}
-.brand h1 { font-size: 1.4rem; font-weight: 700; letter-spacing: -0.02em; color: #fff; }
-.brand h1 .brand-accent { color: var(--muted); font-weight: 500; margin-left: 1px; }
-.brand .sub { font-size: 0.78rem; color: var(--muted); font-family: var(--mono); letter-spacing: 0.01em; margin-top: 2px; }
+.brand { display: flex; align-items: center; }
+.brand h1 { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.025em; color: #fff; }
+.brand h1 .brand-accent { color: var(--muted); font-weight: 500; margin-left: 2px; }
+.brand .sub { font-size: 0.78rem; color: var(--muted); font-family: var(--mono); letter-spacing: 0.01em; margin-top: 3px; }
 .header-tag {
   font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.12em; text-transform: uppercase;
   color: var(--muted); border: 1px solid var(--border); border-radius: 6px;
@@ -164,18 +158,18 @@ input.slider-val-input { background: var(--inset); border: 1px solid var(--borde
   width: 3.4em; text-align: right; padding: 0.15em 0.4em; }
 input.slider-val-input:focus { outline: none; border-color: var(--border-hover); }
 input.slider-val-input:disabled { opacity: 0.6; cursor: not-allowed; }
-/* Hide the native up/down spinner so it matches the plain slider-val look. */
-input.slider-val-input::-webkit-outer-spin-button, input.slider-val-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-input.slider-val-input[type="number"] { -moz-appearance: textfield; }
+/* Hide the native number spinner on every number input */
+input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; appearance: none; margin: 0; }
+input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 
 /* ===== Sliders ===== */
 .slider-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.55rem; }
 input[type="range"] {
   width: 100%; cursor: pointer; height: 6px; border-radius: 3px; outline: none; -webkit-appearance: none;
-  background: #ffffff no-repeat, #2c2e31;
+  background: #ffffff no-repeat, #3a3e44;
   background-size: 35% 100%;
 }
-input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; background: #ffffff; border-radius: 50%; border: 2px solid #0b0c0d; cursor: pointer; transition: transform .12s; }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; background: #ffffff; border-radius: 50%; border: 2px solid #24262a; cursor: pointer; transition: transform .12s; }
 input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.18); }
 input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; background: var(--text); border-radius: 50%; border: none; cursor: pointer; }
 
@@ -238,7 +232,7 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; background: v
 .btn-secondary { background: var(--card-2); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.45rem 0.9rem; font-size: 0.78rem; font-weight: 500; cursor: pointer; transition: .18s; font-family: var(--sans); }
 .btn-secondary:hover { border-color: var(--danger); color: var(--danger); }
 
-/* ===== Named multi-ROI (regions for SNR analysis) ===== */
+/* ===== Named multi-ROI ===== */
 .mroi-section { margin-top: 1.5rem; padding-top: 1.4rem; border-top: 1px solid var(--border); }
 .mroi-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
 .mroi-head .settings-subhead { margin-bottom: 0; }
@@ -289,10 +283,10 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; background: v
 .btn-auto { align-self: flex-start; margin-top: 0.55rem; padding: 0.3rem 0.75rem; font-size: 0.72rem; display: inline-flex; align-items: center; gap: 0.35rem; }
 .btn-auto:hover:not(:disabled) { border-color: var(--text); color: var(--text); }
 .btn-auto:disabled { opacity: 0.4; cursor: not-allowed; }
-/* Armed state: slider is locked and its value is filled in when you press Analyze */
+/* Armed (Auto) slider state */
 .btn-auto.active { background: var(--text); border-color: var(--text); color: #0b0c0d; font-weight: 600; }
 .btn-auto.active:hover { background: #fff; border-color: #fff; color: #0b0c0d; }
-/* A locked (auto) slider reads as faint and can't be dragged */
+/* Locked slider appearance */
 input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 input[type="range"]:disabled::-webkit-slider-thumb { cursor: not-allowed; }
 .slider-val.is-auto { color: var(--faint); }
@@ -314,7 +308,7 @@ button#analyzeBtn:disabled { background: var(--card-2); color: var(--faint); cur
 #status { font-size: 0.78rem; color: var(--muted); font-family: var(--mono); text-align: center; }
 
 /* ===== Footer ===== */
-.app-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.6rem; padding: 2.4rem 0 1rem; margin-top: 1rem; border-top: 1px solid var(--border); color: var(--faint); font-family: var(--mono); font-size: 0.72rem; }
+.app-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.6rem; padding: 1.8rem 0; margin-top: 1rem; border-top: 1px solid var(--border); color: var(--faint); font-family: var(--mono); font-size: 0.72rem; }
 .app-footer .ft-name { color: var(--muted); font-weight: 600; }
 .app-footer .ft-sep { color: var(--border-hover); }
 
@@ -407,10 +401,17 @@ body.compare-results-mode #compareResultView { display: flex; }
 .spinner { display: inline-block; width: 15px; height: 15px; border: 2px solid rgba(255,255,255,0.25); border-top-color: currentColor; border-radius: 50%; animation: spin 0.7s linear infinite; vertical-align: middle; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* Header right side: Guide button + mode toggle */
-.header-actions { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; justify-content: flex-end; }
+/* Header right side (shared by every page's app-header, so Photo/Ref-Test mode and Video
+   mode line up the same way): mode-toggle + Guide sit left, right after the brand; Home
+   is pushed all the way to the right edge via margin-left:auto on .home-link. */
+.header-actions { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; flex: 1 1 100%; justify-content: flex-start; margin-top: 0.5rem; }
+.header-actions .btn-secondary {
+  height: 44px; box-sizing: border-box; padding: 0 0.9rem;
+  text-decoration: none; display: inline-flex; align-items: center; gap: 0.4rem;
+}
+.home-link { margin-left: auto; }
 
-/* ===== User guide (trigger button + popup modal) ===== */
+/* ===== User guide ===== */
 .cg-trigger {
   flex: none; display: inline-flex; align-items: center; gap: 0.5rem;
   font-family: var(--mono); font-size: 0.72rem; font-weight: 500; letter-spacing: 0.02em;
@@ -448,7 +449,12 @@ body.compare-results-mode #compareResultView { display: flex; }
   width: 28px; height: 28px; flex: none; border-radius: 8px; display: grid; place-items: center;
   background: var(--inset); border: 1px solid var(--border); color: var(--text);
 }
-.cg-dialog-head h2 { font-size: 1rem; font-weight: 600; color: #fff; }
+.cg-dialog-head h2 { font-size: 1rem; font-weight: 600; color: #fff; display: flex; align-items: center; gap: 0.55rem; }
+.cg-mode-badge {
+  font-family: var(--mono); font-size: 0.64rem; font-weight: 500; text-transform: uppercase;
+  letter-spacing: 0.06em; color: var(--muted); border: 1px solid var(--border); border-radius: 5px;
+  padding: 2px 7px;
+}
 .cg-dialog-head .sub { font-size: 0.74rem; color: var(--muted); margin-top: 2px; font-family: var(--mono); }
 .cg-dialog-close {
   margin-left: auto; flex: none; width: 30px; height: 30px; border-radius: 7px;
@@ -457,7 +463,7 @@ body.compare-results-mode #compareResultView { display: flex; }
   transition: border-color .18s, color .18s, background .18s;
 }
 .cg-dialog-close:hover { border-color: var(--border-hover); color: var(--text); background: var(--card-2); }
-/* Body is the right content pane; the sidebar sits to its left inside .cg-main. */
+/* Guide body pane */
 .cg-main { display: flex; flex: 1; min-height: 0; }
 .cg-body {
   flex: 1; min-width: 0; padding: 1.6rem 1.8rem; display: flex; flex-direction: column; gap: 0; overflow-y: auto;
@@ -471,6 +477,7 @@ body.compare-results-mode #compareResultView { display: flex; }
   font-family: var(--mono); font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
   letter-spacing: 0.09em; color: var(--text); margin-bottom: 0.85rem;
 }
+.cg-lead { font-family: var(--sans); font-size: 0.92rem; color: var(--text); line-height: 1.6; }
 .cg-group + .cg-group { margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--border); }
 .cg-group ul { list-style: none; display: flex; flex-direction: column; gap: 0.6rem; }
 .cg-group li { position: relative; padding-left: 1.15rem; font-size: 0.82rem; color: var(--muted); line-height: 1.55; }
@@ -479,7 +486,7 @@ body.compare-results-mode #compareResultView { display: flex; }
 .cg-group ol { list-style: none; counter-reset: cg; display: flex; flex-direction: column; gap: 0.55rem; }
 .cg-group ol li { counter-increment: cg; padding-left: 1.75rem; }
 .cg-group ol li::before { content: counter(cg); top: 0; left: 0; width: 1.2rem; height: 1.2rem; border-radius: 5px; background: var(--inset); border: 1px solid var(--border); color: var(--text); font-family: var(--mono); font-size: 0.64rem; font-weight: 600; display: grid; place-items: center; }
-/* Left sidebar nav (like a settings page): vertical list, active item highlighted. */
+/* Guide sidebar nav */
 .cg-side {
   width: 188px; flex: none; border-right: 1px solid var(--border);
   padding: 1.1rem 0.7rem; display: flex; flex-direction: column; gap: 0.15rem; overflow-y: auto;

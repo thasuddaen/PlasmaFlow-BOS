@@ -1,6 +1,6 @@
 // Raw/Thresholded toggles, the ROI-selection canvas, and the shared diff preview.
 
-// ===== Raw / Thresholded views (hidden until requested, own download) =====
+// ===== Raw / Thresholded views =====
 function toggleImageBox(boxId, btnId, showLabel, hideLabel) {
   const box = document.getElementById(boxId);
   const btn = document.getElementById(btnId);
@@ -35,12 +35,11 @@ let roiActive = false;
 let roiNorm = null; // {x, y, w, h} all normalized 0-1
 let roiRatio = null; // locked width/height, or null for freeform
 
-// Named multi-ROI (drives /analyze_rois; independent of the single ROI above)
+// Named multi-ROI list.
 const MROI_SIGNAL_COLOR = '#7cc4ff';
 const MROI_BG_COLOR = '#e0a05a';
 let multiRois = []; // [{name, role, x, y, w, h}] normalized 0-1
-// The Compare Region that finalizeROI() auto-added for the current quick ROI,
-// tracked so clearROI() can drop that exact copy too.
+// Compare Region auto-added by the current quick ROI.
 let lastAutoRoi = null;
 
 const clamp01 = v => Math.max(0, Math.min(1, v));
@@ -53,8 +52,7 @@ function getROICanvasPos(e) {
   };
 }
 
-// Build the selection rectangle from the drag, enforcing the locked aspect
-// ratio (if any) and clamping it inside the canvas.
+// Builds the selection rectangle from a drag.
 function getROIRect() {
   const dx = roiEnd.x - roiStart.x;
   const dy = roiEnd.y - roiStart.y;
@@ -72,7 +70,7 @@ function getROIRect() {
   if (y < 0) { h += y; y = 0; }
   if (x + w > cw) w = cw - x;
   if (y + h > ch) h = ch - y;
-  // Re-fit to the ratio after clamping, shrinking to the limiting side.
+  // Re-fit to the ratio.
   if (roiRatio && w > 0 && h > 0) {
     if (w / h > roiRatio) w = h * roiRatio;
     else h = w / roiRatio;
@@ -85,7 +83,7 @@ function drawROICanvas() {
   if (roiImageEl.complete && roiImageEl.naturalWidth) {
     roiCtx.drawImage(roiImageEl, 0, 0, roiCanvas.width, roiCanvas.height);
   }
-  // Committed named ROIs (drawn under the active drag box) with a name label.
+  // Committed named ROIs.
   multiRois.forEach(m => {
     const x = m.x * roiCanvas.width, y = m.y * roiCanvas.height;
     const w = m.w * roiCanvas.width, h = m.h * roiCanvas.height;
@@ -142,8 +140,7 @@ function clearROI() {
   roiStart = { x: 0, y: 0 };
   roiEnd = { x: 0, y: 0 };
   roiNorm = null;
-  // Drop the Compare Region copy this exact box auto-added too, or it just
-  // keeps rendering (drawROICanvas draws multiRois independently of roiNorm).
+  // Drop the auto-added Compare Region copy too.
   if (lastAutoRoi) {
     const idx = multiRois.indexOf(lastAutoRoi);
     if (idx !== -1) { multiRois.splice(idx, 1); renderMroiList(); }
@@ -153,8 +150,7 @@ function clearROI() {
   drawROICanvas();
 }
 
-// Commit the current rectangle as the active ROI (shared by drag-release
-// and aspect-ratio changes).
+// Commits the current rectangle as the active ROI.
 function commitROI() {
   const r = getROIRect();
   if (r.w < 5 || r.h < 5) {
@@ -175,16 +171,14 @@ function commitROI() {
 function finalizeROI() {
   roiDragging = false;
   commitROI();
-  // Every drag also becomes a Compare Region (no separate "Add" step), so an
-  // SNR comparison builds up as you draw. roiNorm still scopes the main stats.
+  // Every drag also becomes a Compare Region.
   if (roiNorm) {
     addRoiAsRegion(roiNorm);
     lastAutoRoi = multiRois[multiRois.length - 1];
   }
 }
 
-// Drop a default centered box (~70% of the image) so the user sees a frame
-// immediately when picking a ratio, then can drag to adjust.
+// Drops a default centered box.
 function placeDefaultROI() {
   if (!roiImageEl.naturalWidth) return;
   const cw = roiCanvas.width, ch = roiCanvas.height;
@@ -232,7 +226,7 @@ roiCanvas.addEventListener('mousemove', e => {
   drawROICanvas();
 });
 
-// A tap (no real drag) opens the zoom view instead of leaving a sliver box.
+// A tap (no drag) opens the zoom view.
 roiCanvas.addEventListener('mouseup', e => {
   if (!roiDragging) return;
   roiEnd = getROICanvasPos(e);
@@ -248,8 +242,7 @@ roiCanvas.addEventListener('mouseleave', () => {
 let roiDiffFetching = false;
 let roiDiffPending = false;  // ref/test changed again while a fetch was already in flight
 async function fetchDiffPreview() {
-  // If a fetch is already running, don't drop this one — flag it and re-run
-  // when the current one settles, so the canvas matches the latest files.
+  // Coalesce overlapping fetches.
   if (roiDiffFetching) { roiDiffPending = true; return; }
   if (!(refInput.files.length && testInput.files.length)) {
     setRoiBgStatus('Upload both Reference and Test first.');
@@ -285,15 +278,14 @@ async function fetchDiffPreview() {
   }
 }
 
-// Format a pixel length as mm when a scale is set, else px. One place so every
-// readout flips to mm together the moment a scale is entered.
+// Formats a pixel length as mm when a scale is set, else px.
 function fmtLen(px) {
   if (px == null) return '-';
   if (calibPxPerMm) return `${(px / calibPxPerMm).toFixed(2)} mm`;
   return `${px} px`;
 }
 
-// Escape user text (region names, roles) before putting it in innerHTML.
+// Escapes user text before inserting into innerHTML.
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"]/g,
     ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
@@ -304,8 +296,7 @@ document.getElementById('clearRoiBtn').onclick = e => {
   clearROI();
 };
 
-// A new image keeps the normalized roiNorm valid; only the pixel-space
-// roiStart/roiEnd (the overlay box) need recomputing for the new canvas size.
+// Recomputes the pixel-space ROI box for a new canvas size.
 function reapplyRoiToNewCanvas() {
   roiStart = { x: roiNorm.x * roiCanvas.width, y: roiNorm.y * roiCanvas.height };
   roiEnd = { x: (roiNorm.x + roiNorm.w) * roiCanvas.width, y: (roiNorm.y + roiNorm.h) * roiCanvas.height };
@@ -315,8 +306,7 @@ function reapplyRoiToNewCanvas() {
   drawROICanvas();
 }
 
-// Load the contrast-stretched diff preview as the ROI drawing background,
-// so the jet is visible while placing a box.
+// Loads the contrast-stretched diff preview as the ROI canvas background.
 function loadDiffPreviewToROICanvas(src) {
   return new Promise(resolve => {
     const img = new Image();
@@ -328,9 +318,7 @@ function loadDiffPreviewToROICanvas(src) {
       roiCanvas.height = Math.round(img.naturalHeight * scale);
       document.getElementById('roiPlaceholder').style.display = 'none';
       roiCanvas.classList.add('has-image');
-      // Keep a previously-drawn Quick ROI (see reapplyRoiToNewCanvas) instead
-      // of wiping it on every new test image. Only fall back to a fresh
-      // default box (or an empty canvas) if nothing was drawn before.
+      // Keep a previously-drawn Quick ROI.
       if (roiNorm) reapplyRoiToNewCanvas();
       else if (roiRatio) placeDefaultROI();
       else drawROICanvas();
@@ -341,7 +329,7 @@ function loadDiffPreviewToROICanvas(src) {
   });
 }
 
-// Reset the ROI canvas back to its placeholder when images are missing.
+// Resets the ROI canvas to its placeholder.
 function resetRoiCanvas() {
   roiImageEl = new Image();
   roiCanvas.classList.remove('has-image');

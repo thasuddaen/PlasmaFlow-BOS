@@ -1,6 +1,4 @@
 // Entry point: shared DOM refs, app state, mode toggle, sliders, keyboard, fullscreen.
-// No bundler here — every file in static/js shares one global scope and loads in the
-// order listed at the bottom of index.html. Keep that order when adding a file.
 
 // User guide popup + tabs
 (function () {
@@ -36,11 +34,10 @@ const statusEl = document.getElementById('status');
 
 let currentAnalysisData = {};
 
-// px per mm, or null until the Scale card is calibrated. Persisted across reloads.
+// px per mm, or null if not calibrated.
 let calibPxPerMm = null;
 
-// Compare mode reuses the single-mode cards but takes a second Test (Plasma ON)
-// and runs /analyze twice with identical params, so OFF and ON stay comparable.
+// 'single' or 'compare'.
 let appMode = 'single';
 
 function updateAnalyzeEnabled() {
@@ -72,8 +69,7 @@ document.querySelectorAll('.mode-btn').forEach(btn => {
   btn.onclick = () => setAppMode(btn.dataset.mode);
 });
 
-// Collapsible optional cards. Collapsed by default for a clean first view;
-// once a user opens one, that choice is remembered across reloads.
+// Collapsible optional cards.
 document.querySelectorAll('.card.collapsible').forEach(card => {
   const num = card.querySelector('.card-num');
   const key = 'bosCollapse_' + (num ? num.textContent.trim() : '');
@@ -85,8 +81,7 @@ document.querySelectorAll('.card.collapsible').forEach(card => {
 });
 
 document.getElementById('gainSlider').oninput = (e) => document.getElementById('gainVal').textContent = parseFloat(e.target.value).toFixed(1) + '×';
-// Two-way sync between a slider and its number box. Clamp/round only on blur —
-// doing it per keystroke fights typing (e.g. entering "80" one digit at a time).
+// Two-way sync between a slider and its number box.
 function bindSliderNumber(sliderId, numberId) {
   const slider = document.getElementById(sliderId);
   const number = document.getElementById(numberId);
@@ -114,7 +109,7 @@ bindSliderNumber('floorSlider', 'floorVal');
 document.getElementById('alignToggle').onchange = (e) => document.getElementById('alignState').textContent = e.target.checked ? 'On' : 'Off';
 document.getElementById('denoiseToggle').onchange = (e) => document.getElementById('denoiseState').textContent = e.target.checked ? 'On' : 'Off';
 
-// Coalesce rapid edits (drag-adjust, renames, role toggles) into one request.
+// Debounce helper.
 function debounce(fn, ms) {
   let t;
   return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
@@ -137,8 +132,7 @@ document.getElementById('backBtn').onclick = () => {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 };
 
-// Ctrl/Cmd + Enter runs Analyze from anywhere on the setup page (not while the
-// guide is open or results are showing).
+// Ctrl/Cmd + Enter runs Analyze.
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
     const onSetup = !document.body.classList.contains('results-mode')

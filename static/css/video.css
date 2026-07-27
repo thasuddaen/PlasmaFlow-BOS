@@ -1,0 +1,91 @@
+/* Video mode: builds on style.css's cards/forms/toggles. Only what's new here:
+   video upload preview, frame stage (+ ROI canvas overlay), scrubbers, and the
+   diff/export layouts. */
+
+.video-preview-box { height: 160px; }
+.video-preview-box video { max-width: 100%; max-height: 100%; }
+
+.video-meta {
+  margin-top: 0.9rem; display: flex; flex-wrap: wrap; gap: 0.5rem 1.4rem;
+  font-family: var(--mono); font-size: 0.76rem; color: var(--muted);
+  border-top: 1px solid var(--border); padding-top: 0.8rem;
+}
+.video-meta b { color: var(--text); font-weight: 600; }
+
+/* ===== Frame stage ===== */
+.frame-stage {
+  position: relative; width: 100%; max-width: 720px; margin: 0 auto;
+  background: var(--inset); border: 1px solid var(--border); border-radius: var(--radius-md);
+  overflow: hidden; display: flex; align-items: center; justify-content: center;
+  min-height: 160px;
+}
+.frame-stage img { display: block; width: 100%; height: auto; }
+#roiStage { cursor: crosshair; }
+#roiCanvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+
+.scrub-row {
+  margin-top: 0.9rem; display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap;
+}
+.scrub-row input[type="range"] { flex: 1; min-width: 180px; }
+.scrub-readout {
+  font-family: var(--mono); font-size: 0.78rem; color: var(--text);
+  white-space: nowrap; min-width: 150px; text-align: right;
+}
+.play-rate-label {
+  font-family: var(--mono); font-size: 0.74rem; color: var(--muted);
+  display: inline-flex; align-items: center; gap: 0.4rem; white-space: nowrap;
+}
+.play-rate-label input { width: 52px; }
+
+/* ===== Diff results ===== */
+.diff-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.1rem; margin-top: 0.9rem; }
+.diff-col { display: flex; flex-direction: column; gap: 0.5rem; }
+.diff-col img { width: 100%; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--inset); }
+@media (max-width: 780px) { .diff-grid { grid-template-columns: 1fr; } }
+
+.stat-row { display: flex; gap: 0.8rem; margin-top: 1.1rem; flex-wrap: wrap; }
+.raw-thresh-toggles { display: flex; gap: 0.6rem; margin-top: 1rem; }
+
+/* ===== ROI info row ===== */
+.roi-info-row { margin-top: 0.7rem; display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; }
+.roi-info { font-size: 0.78rem; color: var(--muted); font-family: var(--mono); }
+
+/* ===== Export format checkboxes ===== */
+.export-formats {
+  display: flex; align-items: center; gap: 1.4rem; flex-wrap: wrap;
+  padding: 0.9rem 0 0.2rem;
+}
+.export-formats-label { font-size: 0.8rem; color: var(--muted); font-weight: 600; }
+.check-row {
+  display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer;
+  font-size: 0.85rem; color: var(--text);
+}
+.check-row input[type="checkbox"] { width: 16px; height: 16px; accent-color: #e6e7e9; cursor: pointer; }
+.check-row input[type="checkbox"]:disabled { cursor: not-allowed; }
+.check-row:has(input:disabled) { opacity: 0.45; cursor: not-allowed; }
+
+/* ===== Export progress bar ===== */
+.export-progress { margin-top: 1rem; display: flex; align-items: center; gap: 0.8rem; }
+.export-progress-bar {
+  flex: 1; height: 8px; border-radius: 999px; background: var(--inset);
+  border: 1px solid var(--border); overflow: hidden;
+}
+.export-progress-bar span {
+  display: block; height: 100%; width: 0%; border-radius: 999px;
+  background: #d2d6da; transition: width .2s ease;
+}
+.export-progress-text {
+  font-family: var(--mono); font-size: 0.76rem; color: var(--muted);
+  min-width: 42px; text-align: right;
+}
+
+/* ===== Export button ===== */
+.btn-export {
+  background: var(--text); color: #0b0c0d; border: none; border-radius: var(--radius-md);
+  padding: 0.95rem 3rem; font-size: 1rem; font-weight: 700; font-family: var(--sans); letter-spacing: 0.01em;
+  width: 100%; cursor: pointer; transition: transform .15s, background .15s, opacity .15s;
+}
+.btn-export:hover:not(:disabled) { background: #fff; transform: translateY(-1px); }
+.btn-export:disabled { background: var(--card-2); color: var(--faint); cursor: not-allowed; }
+.btn-cancel { width: 100%; margin-top: 0.6rem; }
+.btn-cancel:hover { border-color: var(--danger); color: var(--danger); }

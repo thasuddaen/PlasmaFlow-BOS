@@ -26,9 +26,7 @@ function setFile(inputEl, previewBoxId, fileNameId, file) {
 
   document.getElementById(fileNameId).textContent = file.name;
 
-  // Rebuild the ROI diff preview when both images are present. ROI/Compare
-  // Regions are kept (normalized coords survive same-framing swaps); clear them
-  // by hand if the framing actually changed. See reapplyRoiToNewCanvas().
+  // Rebuild the ROI diff preview when both images are present.
   if (inputEl === refInput || inputEl === testInput) {
     if (refInput.files.length && testInput.files.length) {
       fetchDiffPreview();
@@ -38,8 +36,7 @@ function setFile(inputEl, previewBoxId, fileNameId, file) {
     }
   }
 
-  // The reference photo is where a ruler/known mark is visible, so it's what the
-  // Scale card traces on. Load it there whenever a new reference comes in.
+  // Load the reference into the Scale card too.
   if (inputEl === refInput) loadRefToCalibCanvas(file);
 
   const reader = new FileReader();
@@ -54,9 +51,7 @@ function setFile(inputEl, previewBoxId, fileNameId, file) {
 setupZone('refZone', refInput, 'refPreviewBox', 'refFileName');
 setupZone('testZone', testInput, 'testPreviewBox', 'testFileName');
 
-// Reference 2 is an optional flow-OFF/flow-OFF shot for the noise baseline. It
-// doesn't touch the diff preview, ROI, or the Analyze button, so it gets this
-// lighter setup rather than setFile/setupZone.
+// Reference 2 upload (optional noise-baseline shot).
 function setControlFile(inputEl, previewBoxId, fileNameId, file) {
   const dt = new DataTransfer();
   dt.items.add(file);
@@ -85,9 +80,7 @@ function setupControlZone(zoneId, inputEl, previewBoxId, fileNameId) {
 const ctrlRef2Input = document.getElementById('ctrlRef2Input');
 setupControlZone('ctrlRef2Zone', ctrlRef2Input, 'ctrlRef2PreviewBox', 'ctrlRef2FileName');
 
-// Test (Plasma ON), compare-mode only. Reuses the same generic zone setup as
-// Reference 2 above, then layers on an Analyze-enabled check (Reference 2 is
-// optional so it doesn't need one, but this photo is required in compare mode).
+// Test (Plasma ON) upload, compare-mode only.
 setupControlZone('testOnZone', testOnInput, 'testOnPreviewBox', 'testOnFileName');
 (function wireTestOnEnableCheck() {
   const zone = document.getElementById('testOnZone');
@@ -97,8 +90,7 @@ setupControlZone('testOnZone', testOnInput, 'testOnPreviewBox', 'testOnFileName'
   testOnInput.onchange = () => { origChange(); updateAnalyzeEnabled(); };
 })();
 
-// Purely a visibility toggle. A file already chosen in the hidden zone stays
-// selected and still gets uploaded on Analyze either way.
+// Show/Hide toggle for the Noise Baseline zone.
 document.getElementById('toggleCtrlBtn').onclick = () => {
   const wrap = document.getElementById('ctrlZonesWrap');
   const btn = document.getElementById('toggleCtrlBtn');

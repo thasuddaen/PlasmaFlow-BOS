@@ -1,6 +1,6 @@
 // ZIP export (single + compare) and the result summary table.
 
-// ===== Compare mode: Download ZIP (one row each for OFF and ON) =====
+// ===== Compare mode: Download ZIP =====
 document.getElementById('dlCompareZipBtn').onclick = async () => {
   if (!currentCompareData) return;
   if (!window.JSZip) {
@@ -22,12 +22,11 @@ document.getElementById('dlCompareZipBtn').onclick = async () => {
     zip.file("diff_color_plasma_off.png", off.color, { base64: true });
     zip.file("diff_color_plasma_on.png", on.color, { base64: true });
 
-    // Thresholded (binary mask) diffs, same images as the "Show Thresholded" toggle.
+    // Thresholded diffs.
     if (off.thresholded) zip.file("diff_thresholded_plasma_off.png", off.thresholded, { base64: true });
     if (on.thresholded) zip.file("diff_thresholded_plasma_on.png", on.thresholded, { base64: true });
 
-    // Noise baseline (Reference vs Reference 2), if that optional shot was
-    // uploaded -- same images shown in the Noise Baseline panel.
+    // Noise baseline images, if run.
     if (d.control && d.control.grayscale) {
       zip.file("noise_baseline_grayscale.png", d.control.grayscale, { base64: true });
       zip.file("noise_baseline_color.png", d.control.color, { base64: true });
@@ -38,8 +37,7 @@ document.getElementById('dlCompareZipBtn').onclick = async () => {
       zip.file("plasma_compare_summary.png", summaryDataUrl.split(',')[1], { base64: true });
     }
 
-    // Full-res crop of just the signal ROI, OFF and ON (same images as
-    // "Show Zoomed Signal ROI"), skipped if no quick ROI or signal region.
+    // Full-res signal ROI crops, OFF and ON.
     if (getCompareSignalCropBox()) {
       const signalCrops = await buildCompareSignalCropDataURLs();
       if (signalCrops.off) zip.file("signal_roi_zoom_plasma_off.png", signalCrops.off.split(',')[1], { base64: true });
@@ -50,7 +48,7 @@ document.getElementById('dlCompareZipBtn').onclick = async () => {
     const makeCsv = (header, rows) =>
       [header.join(','), ...rows.map(r => r.map(csvEsc).join(','))].join('\n');
 
-    // Self-contained copy of the two rows the server already logged, same columns as runs.csv.
+    // Copy of the logged run rows.
     zip.file("runs.csv", makeCsv(
       ["run_id", "datetime", "gas_type", "flow_rate", "plasma_status", "plasma_condition",
        "is_control", "cam_type", "iso", "shutter", "aperture", "nozzle_dist",
@@ -98,7 +96,7 @@ document.getElementById('dlCompareZipBtn').onclick = async () => {
   }
 };
 
-// ===== Result summary table (display-only; reads currentAnalysisData) =====
+// ===== Result summary table =====
 function renderResultTable() {
   const d = currentAnalysisData;
   if (!d || !d.log) return;
@@ -109,7 +107,7 @@ function renderResultTable() {
     ? `${(roi.w * 100).toFixed(1)}% × ${(roi.h * 100).toFixed(1)}% from (${(roi.x * 100).toFixed(1)}%, ${(roi.y * 100).toFixed(1)}%)`
     : 'Full image';
 
-  // Noise-baseline stats (Reference vs Reference 2), if it was run.
+  // Noise-baseline stats, if run.
   const controlRows = d.control ? [
     ['group', 'Noise Baseline'],
     ['Baseline Run ID', d.control.runId],
@@ -180,32 +178,30 @@ document.getElementById('dlZipBtn').onclick = async () => {
     const zip = new JSZip();
 
     const cmap = currentAnalysisData.display.cmap;
-    // Bake in any Measure lines so the ZIP records what was measured.
+    // Bake in any Measure lines.
     const grayDataUrl = measureLines.gray.length ? bakeMeasureIntoDataURL(document.getElementById('grayImg'), measureLines.gray) : null;
     zip.file("diff_grayscale.png", grayDataUrl ? grayDataUrl.split(',')[1] : currentAnalysisData.grayBase64, { base64: true });
     const colorDataUrl = measureLines.color.length ? bakeMeasureIntoDataURL(document.getElementById('colorImg'), measureLines.color) : null;
     zip.file(`diff_color_${cmap}.png`, colorDataUrl ? colorDataUrl.split(',')[1] : currentAnalysisData.colorBase64, { base64: true });
 
-    // Thresholded (binary mask) diff, same image as the "Show Thresholded" toggle.
+    // Thresholded diff.
     if (currentAnalysisData.thresholdedBase64) {
       zip.file("diff_thresholded.png", currentAnalysisData.thresholdedBase64, { base64: true });
     }
 
-    // Noise baseline (Reference vs Reference 2) diff images, if that optional
-    // shot was uploaded -- same images now shown in the Noise Baseline panel.
+    // Noise baseline diff images, if run.
     if (currentAnalysisData.control && currentAnalysisData.control.grayscale) {
       zip.file("noise_baseline_grayscale.png", currentAnalysisData.control.grayscale, { base64: true });
       zip.file("noise_baseline_color.png", currentAnalysisData.control.color, { base64: true });
     }
 
-    // Same composite as the "Download ROI Summary" button; null if nothing to summarize.
+    // ROI summary composite.
     const roiSummaryDataUrl = await buildRoiSummaryDataURL();
     if (roiSummaryDataUrl) {
       zip.file("roi_summary.png", roiSummaryDataUrl.split(',')[1], { base64: true });
     }
 
-    // Full-res crop of just the signal ROI (same image as "Show Zoomed
-    // Signal ROI"), skipped if this run had no quick ROI or signal region.
+    // Full-res signal ROI crop.
     if (getSignalCropBox()) {
       const signalRoiDataUrl = await buildSignalRoiCropDataURL();
       if (signalRoiDataUrl) {
@@ -213,7 +209,7 @@ document.getElementById('dlZipBtn').onclick = async () => {
       }
     }
 
-    // This run's rows only, same columns/run_id as the server CSVs so they join cleanly.
+    // This run's rows only.
     const csvEsc = v => `"${(v === null || v === undefined ? '' : v).toString().replace(/"/g, '""')}"`;
     const makeCsv = (header, rows) =>
       [header.join(','), ...rows.map(r => r.map(csvEsc).join(','))].join('\n');

@@ -1,8 +1,6 @@
 // Full-resolution zoomed crop of the signal ROI.
 
-// ===== Show Zoomed Signal ROI (full-resolution crop, no downscaling) =====
-// Quick ROI wins; otherwise crop the union box of the Signal regions (same
-// convention as getEffectiveRoiForAnalyze). Background regions never used here.
+// ===== Show Zoomed Signal ROI =====
 function getSignalCropBox() {
   const d = currentAnalysisData;
   if (!d || !d.runId) return null;
@@ -16,8 +14,7 @@ function getSignalCropBox() {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
-// Crops from the full-res color diff (no downscale) — the point is to see detail
-// too small to read in the full frame.
+// Crops the full-res color diff to the signal box.
 async function buildSignalRoiCropDataURL() {
   const d = currentAnalysisData;
   const box = getSignalCropBox();
@@ -30,8 +27,7 @@ async function buildSignalRoiCropDataURL() {
     img.src = `data:image/png;base64,${d.colorBase64}`;
   });
 
-  // Crop against the diff-only size (not natural, which includes the footer), or a
-  // box near the bottom would catch footer text instead of image.
+  // Crop against the diff-only size, excluding the footer.
   const diffSize = getDiffPixelSize(img.naturalWidth, img.naturalHeight);
   const sx = Math.max(0, Math.min(Math.round(box.x * diffSize.w), diffSize.w - 1));
   const sy = Math.max(0, Math.min(Math.round(box.y * diffSize.h), diffSize.h - 1));
@@ -45,7 +41,7 @@ async function buildSignalRoiCropDataURL() {
   return canvas.toDataURL('image/png');
 }
 
-let signalRoiCropRunId = null; // cache key so re-toggling doesn't rebuild every click
+let signalRoiCropRunId = null; // cache key
 
 document.getElementById('showSignalRoiBtn').onclick = async () => {
   const box = document.getElementById('signalRoiBox');
@@ -118,8 +114,7 @@ function renderMroiList() {
   });
 }
 
-// Appends a just-drawn box as a new named Compare Region. Called automatically
-// from finalizeROI() right when a drag completes -- no separate "Add" click.
+// Appends a just-drawn box as a new named Compare Region.
 function addRoiAsRegion(box) {
   multiRois.push({
     name: `Region ${multiRois.length + 1}`,
@@ -130,8 +125,7 @@ function addRoiAsRegion(box) {
   drawROICanvas();
 }
 
-// Fills a region-comparison table on a results page from an /analyze_rois-shaped
-// payload (Single mode's own results.rois, echoed back from /analyze).
+// Fills a region-comparison table from an /analyze_rois-shaped payload.
 function fillRoiTable(data, tbodyEl, noteEl) {
   const rows = data.rois || [];
   const bg = data.background || {};
@@ -158,4 +152,4 @@ function fillRoiTable(data, tbodyEl, noteEl) {
   }
 }
 
-renderMroiList();       // show the empty-state hint on first load
+renderMroiList();

@@ -1,7 +1,6 @@
 // Remember the experiment/camera metadata fields across reloads.
 
-// Metadata fields only (they rarely change between runs). Not ref/test files or
-// ROI state — those belong to one specific image pair.
+// Persisted metadata field IDs.
 const PERSISTED_FIELD_IDS = [
   'gasType', 'flowRate', 'plasmaStatus', 'plasmaCond',
   'camType', 'focusSetting', 'iso', 'shutter', 'aperture', 'nozDist', 'lighting', 'notes',
