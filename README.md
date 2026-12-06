@@ -14,7 +14,7 @@ The numbers it reports (peak, mean, coverage) are brightness-shift values from 0
 Python 3.10 or newer.
 
 ```bash
-git clone https://github.com/iwanttoeatyourkanom/PlasmaFlow-BOS.git
+git clone https://github.com/thasuddaen/PlasmaFlow-BOS.git
 cd PlasmaFlow-BOS
 pip install -r requirements.txt
 ```
@@ -74,6 +74,7 @@ The ZIP download bundles the diff images with a self-contained copy of these row
 See `tests/README.md`.
 
 ```bash
+pip install -r requirements-dev.txt
 python tests/test_bos.py       # backend
 node tests/frontend_test.js    # frontend, needs: npm install jsdom
 ```
@@ -81,7 +82,11 @@ node tests/frontend_test.js    # frontend, needs: npm install jsdom
 ## Project layout
 
 ```
-main.py                 FastAPI backend: image diff, stats, endpoints, CSV logging
+main.py                  FastAPI application entry point
+app/config.py            shared defaults and local storage paths
+app/routers/             HTML, image and video HTTP endpoints
+app/services/            BOS processing, alignment, ROI, rendering, video, export
+app/storage/             CSV persistence
 static/home.html         Landing page, mode picker
 static/index.html        Ref/Test mode page (markup only)
 static/video.html        Video mode page (markup only)
@@ -102,6 +107,7 @@ static/js/                 frontend logic, split by feature, loaded in order by 
   video.js                     Video mode logic
 bg_patterns/              printable speckle backgrounds
 tests/                     backend and frontend regression tests
+requirements-dev.txt       Python test dependencies
 ```
 
 The frontend has no build step, it's plain browser JavaScript. The JS modules share one global scope, so the load order in each HTML file matters if you add a new file.

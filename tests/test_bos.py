@@ -7,13 +7,13 @@ Run from the project root (the folder that contains main.py and static/):
     python tests/test_bos.py          # plain runner, no pytest needed
 
 The endpoint tests redirect the app's CSV log paths to a temporary folder, so
-running the suite never appends to your real runs.csv / roi_regions.csv.
+running the suite never appends to your real CSV logs or stores test uploads with real videos.
 
 Covers: the diff pipeline, alignment safety on odd inputs, ROI/SNR stats, and
-every HTTP endpoint including the graceful-error paths.
+image endpoints, video upload/frame analysis and video ZIP export.
 """
 
-import importlib.util
+import sys
 import os
 import re
 import tempfile
@@ -29,14 +29,21 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
 _OLD_CWD = os.getcwd()
 os.chdir(_ROOT)
-_spec = importlib.util.spec_from_file_location("bos_main", os.path.join(_ROOT, "main.py"))
-m = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(m)
+sys.path.insert(0, _ROOT)
+from main import app
+from app import config
+from app.services.bos import compute_diff, run_bos
+from app.services.roi import _crop_diff, analyze_roi_list
+from app.config import RAW_DISPLAY_MAX_W
 
-# Redirect CSV writes to a throwaway dir so tests never touch real data.
-_TMP = tempfile.mkdtemp(prefix="bos_tests_")
-m.RUNS_FILE = os.path.join(_TMP, "runs.csv")
-m.ROI_REGIONS_FILE = os.path.join(_TMP, "roi_regions.csv")
+# Isolate image and video logs and uploaded clips from real research data.
+_TEMP_DIR = tempfile.TemporaryDirectory(prefix="bos_tests_")
+_TMP = _TEMP_DIR.name
+config.RUNS_FILE = os.path.join(_TMP, "runs.csv")
+config.ROI_REGIONS_FILE = os.path.join(_TMP, "roi_regions.csv")
+config.VIDEO_RUNS_FILE = os.path.join(_TMP, "video_runs.csv")
+config.VIDEOS_DIR = os.path.join(_TMP, "videos")
+os.makedirs(config.VIDEOS_DIR, exist_ok=True)
 
 _RNG = np.random.default_rng(1234)
 
@@ -64,16 +71,7 @@ def _pair_with_band(h=240, w=320, boost=60, band=(80, 160, 150, 172)):
 
 def _client():
     from starlette.testclient import TestClient
-    return TestClient(m.app)
-
-
-def _has_testclient():
-    try:
-        import httpx  # noqa: F401
-        from starlette.testclient import TestClient  # noqa: F401
-        return True
-    except Exception:
-        return False
+    return TestClient(app)
 
 
 # ---------------------------------------------------------------------------
@@ -81,7 +79,7 @@ def _has_testclient():
 # ---------------------------------------------------------------------------
 def test_compute_diff_basic_shapes():
     ref, test, _ = _pair_with_band()
-    diff, shift = m.compute_diff(ref, test, None, align=False, denoise=False)
+    diff, shift = compute_diff(ref, test, None, align=False, denoise=False)
     assert diff.ndim == 2 and diff.dtype == np.uint8
     assert shift is None
 
@@ -89,7 +87,7 @@ def test_compute_diff_basic_shapes():
 def test_compute_diff_mismatched_sizes_resizes():
     ref = _png(_noise(200, 300))
     test = _png(_noise(150, 240))
-    diff, _ = m.compute_diff(ref, test, None, align=True, denoise=True)
+    diff, _ = compute_diff(ref, test, None, align=True, denoise=True)
     assert diff.shape == (200, 300)  # diff follows the reference size
 
 
@@ -97,13 +95,13 @@ def test_compute_diff_grayscale_input():
     g1 = _noise(200, 300, ch=None)
     g2 = g1.copy()
     g2[50:100, 100:140] = np.clip(g2[50:100, 100:140].astype(int) + 50, 0, 255).astype(np.uint8)
-    diff, _ = m.compute_diff(_png(g1), _png(g2), None, align=True)
+    diff, _ = compute_diff(_png(g1), _png(g2), None, align=True)
     assert diff.shape == (200, 300)
 
 
 def test_compute_diff_bad_bytes_raises():
     try:
-        m.compute_diff(b"not an image", b"still not", None)
+        compute_diff(b"not an image", b"still not", None)
         assert False, "expected ValueError"
     except ValueError:
         pass
@@ -115,21 +113,21 @@ def test_compute_diff_bad_bytes_raises():
 def test_align_tiny_images_do_not_crash():
     for size in [(1, 1), (3, 3), (2, 50), (13, 13)]:
         ref = _png(_noise(*size))
-        diff, shift = m.compute_diff(ref, ref, None, align=True)
+        diff, shift = compute_diff(ref, ref, None, align=True)
         assert shift is not None
         assert np.isfinite(shift["dx"]) and np.isfinite(shift["dy"])
 
 
 def test_align_flat_image_finite():
     flat = _png(np.full((200, 300, 3), 128, np.uint8))
-    _, shift = m.compute_diff(flat, flat, None, align=True)
+    _, shift = compute_diff(flat, flat, None, align=True)
     assert np.isfinite(shift["dx"]) and np.isfinite(shift["dy"])
 
 
 def test_align_detects_real_shift():
     big = _noise(200, 300)
     shifted = np.roll(big, 4, axis=1)
-    _, shift = m.compute_diff(_png(big), _png(shifted), None, align=True)
+    _, shift = compute_diff(_png(big), _png(shifted), None, align=True)
     assert abs(shift["dx"]) > 1.0  # a ~4 px horizontal shift is detected
 
 
@@ -138,7 +136,7 @@ def test_align_detects_real_shift():
 # ---------------------------------------------------------------------------
 def test_run_bos_returns_tuple_and_keys():
     ref, test, _ = _pair_with_band()
-    result, diff = m.run_bos(ref, test, "JET", align=True, denoise=True)
+    result, diff = run_bos(ref, test, "JET", align=True, denoise=True)
     assert diff is not None
     for k in ("grayscale", "color", "raw", "thresholded", "stats", "image_width", "image_height"):
         assert k in result
@@ -148,7 +146,7 @@ def test_run_bos_returns_tuple_and_keys():
 
 def test_run_bos_control_footer_ok():
     ref, test, _ = _pair_with_band()
-    result, _ = m.run_bos(ref, test, "JET", control_peak=20, control_mean=3.5)
+    result, _ = run_bos(ref, test, "JET", control_peak=20, control_mean=3.5)
     assert result["stats"]["peak"] >= 0
 
 
@@ -163,9 +161,9 @@ def test_raw_view_downscaled_but_main_images_full_res():
     base = _noise(400, 2400)
     test = base.copy()
     test[100:300, 1000:1100] = np.clip(test[100:300, 1000:1100].astype(int) + 50, 0, 255).astype(np.uint8)
-    result, _ = m.run_bos(_png(base), _png(test), "JET", align=True, denoise=True)
+    result, _ = run_bos(_png(base), _png(test), "JET", align=True, denoise=True)
     # raw is a display-only reference: capped in width
-    assert _decoded_width(result["raw"]) <= m.RAW_DISPLAY_MAX_W
+    assert _decoded_width(result["raw"]) <= RAW_DISPLAY_MAX_W
     # grayscale/color stay full width (overlay + zoom math depends on this)
     assert result["image_width"] == 2400
     assert _decoded_width(result["grayscale"]) == 2400
@@ -177,9 +175,9 @@ def test_run_bos_stats_match_manual_roi():
     test = base.copy()
     test[60:140, 120:180] = np.clip(test[60:140, 120:180].astype(int) + 40, 0, 255).astype(np.uint8)
     roi = (0.4, 0.3, 0.2, 0.4)
-    result, _ = m.run_bos(_png(base), _png(test), "JET", roi_norm=roi, align=False, denoise=False)
+    result, _ = run_bos(_png(base), _png(test), "JET", roi_norm=roi, align=False, denoise=False)
     diff = cv2.absdiff(cv2.cvtColor(base, cv2.COLOR_BGR2GRAY), cv2.cvtColor(test, cv2.COLOR_BGR2GRAY))
-    manual = round(float(m._crop_diff(diff, roi).mean()), 2)
+    manual = round(float(_crop_diff(diff, roi).mean()), 2)
     assert abs(result["stats"]["mean"] - manual) < 0.01
 
 
@@ -188,20 +186,20 @@ def test_run_bos_stats_match_manual_roi():
 # ---------------------------------------------------------------------------
 def test_roi_list_snr_and_background():
     ref, test, _ = _pair_with_band()
-    diff, _ = m.compute_diff(ref, test, None, align=True)
+    diff, _ = compute_diff(ref, test, None, align=True)
     rois = [
         {"name": "jet", "role": "signal", "x": 0.45, "y": 0.30, "w": 0.10, "h": 0.35},
         {"name": "bg", "role": "background", "x": 0.02, "y": 0.02, "w": 0.20, "h": 0.20},
     ]
-    out = m.analyze_roi_list(diff, rois, 12)
+    out = analyze_roi_list(diff, rois, 12)
     assert len(out["rois"]) == 2
     assert out["background"]["mean"] is not None
 
 
 def test_roi_list_malformed_raises():
-    diff, _ = m.compute_diff(*_pair_with_band()[:2], roi_norm=None)
+    diff, _ = compute_diff(*_pair_with_band()[:2], roi_norm=None)
     try:
-        m.analyze_roi_list(diff, [{"name": "a", "role": "signal"}], 12)
+        analyze_roi_list(diff, [{"name": "a", "role": "signal"}], 12)
         assert False, "expected ValueError"
     except ValueError:
         pass
@@ -209,23 +207,22 @@ def test_roi_list_malformed_raises():
 
 def test_crop_diff_clamps_out_of_bounds():
     diff = _noise(120, 160, ch=None)
-    sub = m._crop_diff(diff, (2.0, 2.0, 0.5, 0.5))  # fully out of bounds
+    sub = _crop_diff(diff, (2.0, 2.0, 0.5, 0.5))  # fully out of bounds
     assert sub.size >= 1  # clamped, never empty
 
 
 # ---------------------------------------------------------------------------
-# HTTP endpoints (skipped if starlette TestClient / httpx not installed)
+# HTTP endpoints (requires httpx)
 # ---------------------------------------------------------------------------
 def test_endpoints():
-    if not _has_testclient():
-        print("  (skipping endpoint tests: install httpx to enable)")
-        return
     c = _client()
     ref, test, _ = _pair_with_band()
 
     # GET / serves the page
     r = c.get("/")
     assert r.status_code == 200 and "PlasmaFlow-BOS" in r.text
+    for path in ("/reftest", "/video", "/static/css/style.css", "/static/js/video.js"):
+        assert c.get(path).status_code == 200
 
     # happy path with ROI + rois
     r = c.post("/analyze",
@@ -273,6 +270,78 @@ def test_endpoints():
 # ---------------------------------------------------------------------------
 # Plain runner (no pytest required)
 # ---------------------------------------------------------------------------
+
+def test_video_endpoints_and_export():
+    """Exercise the actual video API and ZIP export using a synthetic clip."""
+    import io
+    import time
+    import zipfile
+
+    c = _client()
+    source = os.path.join(_TMP, "synthetic.avi")
+    writer = cv2.VideoWriter(source, cv2.VideoWriter_fourcc(*"MJPG"), 5.0, (160, 120))
+    assert writer.isOpened(), "OpenCV MJPG encoder unavailable"
+    try:
+        base = _noise(120, 160)
+        for i in range(5):
+            frame = base.copy()
+            frame[35:85, 60:90] = np.clip(frame[35:85, 60:90].astype(int) + i * 10, 0, 255).astype(np.uint8)
+            writer.write(frame)
+    finally:
+        writer.release()
+    with open(source, "rb") as f:
+        r = c.post("/video/upload", files={"video": ("synthetic.avi", f.read(), "video/x-msvideo")})
+    assert r.status_code == 200, r.text
+    assert r.json()["frame_count"] == 5
+    prefix = "/video/" + r.json()["video_id"]
+    r = c.get(prefix + "/frame/0")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    pair = {"ref_frame": "0", "test_frame": "3"}
+    r = c.post(prefix + "/analyze_frame", data=pair)
+    assert r.status_code == 200, r.text
+    assert r.json()["stats"]["mean"] > 0
+    r = c.post(prefix + "/suggest_params", data=pair)
+    assert r.status_code == 200, r.text
+    assert "noise_floor" in r.json() and "threshold" in r.json()
+    assert c.get("/video/unknown/frame/0").status_code == 404
+    data = {"ref_frame": "0", "start_frame": "1", "end_frame": "4"}
+    assert c.post(prefix + "/export_start", data={**data, "include_color": "false", "include_gray": "false"}).status_code == 400
+    r = c.post(prefix + "/export_start", data=data)
+    assert r.status_code == 200, r.text
+    job = r.json()["job_id"]
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        status = c.get(prefix + "/export_status/" + job).json()
+        assert status["error"] is None, status
+        if status["ready"]:
+            break
+        time.sleep(0.1)
+    else:
+        assert False, "Video export did not finish"
+    r = c.get(prefix + "/export_download/" + job)
+    assert r.status_code == 200, r.text
+    with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
+        assert {"diff_color.mp4", "diff_gray.mp4", "frame_stats.csv"} <= set(zf.namelist())
+        assert len(zf.read("frame_stats.csv").decode().splitlines()) == 5
+        # Verify both output videos actually decode to four frames.
+        for filename in ("diff_color.mp4", "diff_gray.mp4"):
+            path = os.path.join(_TMP, filename)
+            with open(path, "wb") as f:
+                f.write(zf.read(filename))
+            cap = cv2.VideoCapture(path)
+            try:
+                assert cap.isOpened(), filename
+                frames = 0
+                while cap.read()[0]:
+                    frames += 1
+                assert frames == 4, (filename, frames)
+            finally:
+                cap.release()
+    assert c.get(prefix + "/export_status/" + job).status_code == 404
+    assert c.post(prefix + "/export_cancel/unknown").json()["cancelled"] is True
+    assert os.path.isfile(config.VIDEO_RUNS_FILE)
+
+
 def _run_all():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     passed = failed = 0

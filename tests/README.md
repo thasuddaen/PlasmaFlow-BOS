@@ -6,16 +6,17 @@ with `main.py` and `static/`).
 ## Backend (Python)
 
 Covers the diff pipeline, alignment safety on odd inputs, ROI/SNR stats, and
-every HTTP endpoint including the graceful-error paths.
+image endpoints, video upload/frame analysis and video ZIP export.
 
 ```
-python tests/test_bos.py        # plain runner, no extra tools
+pip install -r requirements-dev.txt
+python tests/test_bos.py        # plain runner
 python -m pytest tests          # if you have pytest
 ```
 
 The suite redirects the app's CSV log paths to a temp folder, so running it
-never appends to your real `runs.csv` / `roi_regions.csv`.
-Endpoint tests need `httpx` (`pip install httpx`); without it they skip.
+never appends to your real CSV logs or stores test uploads with real videos.
+HTTP and video endpoint tests require `httpx` (included in `requirements-dev.txt`); they do not silently skip. Video tests also require OpenCV MJPG and MP4 encoding support.
 
 ## Frontend (JavaScript)
 
@@ -37,6 +38,6 @@ Without jsdom the suite skips cleanly.
 
 ## What to run after changing code
 
-- Edited `main.py` -> run the Python suite.
+- Edited `main.py` or `app/` -> run the Python suite.
 - Edited `static/js/*.js`, `static/css/style.css`, or `static/index.html` -> run
   the frontend suite, and `node --check` each changed JS module.
